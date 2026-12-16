@@ -38,8 +38,9 @@ sign and sampling line are agreed; a general geometry/spatial-interpolation fram
 of an experiment that needs one; and any dashboard, score or percentage reporting of our own
 — the repository states intent, position and evidence, and nothing more.
 
-Where the project currently stands is one record:
-[`docs/agenda.md`](docs/agenda.md) § Current progress.
+Where the project currently stands is tracked in the project's Kaneo board
+(workspace `UDV Space`, project `Alternative UDOP 3010 Controls`); the legacy
+[`docs/agenda.md`](docs/agenda.md) is retained as historical record only.
 
 ## Capabilities
 
@@ -143,7 +144,7 @@ acquire: plan/definition → (Windows-only driver) → stored .BDD + JSONL job l
   legacy `rpm_from_echo`/`udv-run-all` path and the artifact-model
   `rpm_from_channel`/`run_artifact_rpm_sweep` path are separate by design.
 - Artifact-model acceptance evidence and its limits live in the rework plan §15;
-  current work selection and position live in [`docs/agenda.md`](docs/agenda.md).
+  current work selection and position are tracked on the project's Kaneo board.
 - The acquisition path (`acquire/`, `uvd-acquire`, `tools/live/`) is the only
   platform-bound one: it drives the DOP3010's Windows application over Win32
   messages, so a gesture, a geometry or a painted caption can only be *verified*

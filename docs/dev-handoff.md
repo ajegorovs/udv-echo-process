@@ -27,8 +27,9 @@ re-established without touching this repository's dependencies.
 Then, as the work touches them: `docs/dop3000/udop-automation.md` (how a point is set,
 recorded, stored and validated, with the failure modes), `docs/dop3000/handoff-dop3010-acquisition.md`
 (the measurement session's own record, with the rules that were expensive to learn),
-`docs/agenda.md` (the live backlog), `docs/udv-analysis-reference.md` (the preservation
-register for the retiring `udv-analysis` package — §2 explains its 22 skipped tests).
+the project's Kaneo board (live work tracking; `docs/agenda.md` is historical),
+`docs/udv-analysis-reference.md` (the preservation register for the retiring
+`udv-analysis` package — §2 explains its 22 skipped tests).
 
 ## 2. Step 0 — a clone, and the gates that run anywhere
 
@@ -154,5 +155,6 @@ git-ignored outputs**. So:
 - a claim about the instrument that the reviewer cannot re-derive belongs in
   `docs/dop3000/` with its provenance stated (`measured` / `operator-reported` /
   `mechanism-level` — the vocabulary the existing docs use), not only in a code comment;
-- `docs/agenda.md` is the live backlog; superseded detail is folded into its authority
-  document and `docs/agenda-history.md`, not left as a transcript.
+- live work tracking is the project's Kaneo board; durable semantics belong in their
+  authority document, and superseded detail is folded into it or `docs/agenda-history.md`,
+  not left as a transcript.

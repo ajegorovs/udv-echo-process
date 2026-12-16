@@ -385,7 +385,7 @@ tools/live/                          — the interactive-session route for anyth
 tools/ui/                            — the inspection crops: crop_index.py (the checker —
                                        index vs the 45 committed PNGs), magnify.py
                                        (composite + glyph bitmaps), README
-docs/                                — agenda, the landed rework plan, hardening plan,
+docs/                                — historical agenda, the landed rework plan, hardening plan,
                                        integration plan/log, dev-handoff.md (read this
                                        first on a machine that cannot reach the instrument),
                                        dop3000/ (the instrument's docs and the retirement
@@ -479,10 +479,14 @@ algorithms, and experimental-setup-specific algorithms.
 
 ## Docs & agendas
 
-- `docs/agenda.md` — the single work-discovery entry: selected-plan links, unselected findings,
-  area-level position and backlog pointers. Plans own execution checkpoints. `PLANS.md` is only a
-  compatibility pointer; task plans remain tracked in `docs/plans/`. Fold superseded detail into
-  its authority document; do not turn the agenda into a session transcript.
+- **Live work tracking is the project's Kaneo board** (workspace `UDV Space`, project
+  `Alternative UDOP 3010 Controls`). Card descriptions hold the current goal/solution,
+  verified evidence, open items and source locators; comments hold decisions and review.
+  Durable semantics still belong in their own document under `docs/`, never only in a card.
+- `docs/agenda.md` — **historical record only** (superseded as the work tracker by Kaneo,
+  owner decision 2026-12-16). Do not update it for new work; `docs/agenda-history.md` keeps
+  the compact earlier index. `PLANS.md` is only a compatibility pointer; task plans remain
+  under `docs/plans/`.
 - `README.md` § Purpose — the repository's scientific goal, its ongoing efforts, its
   deliberate non-goals, and the four efforts (processing software, instrument automation,
   acquired measurements, scientific interpretation) that do **not** share a completion
@@ -527,10 +531,11 @@ A fresh session must be able to answer *what work is selected, in what state, an
 repository alone. That is the failure this convention exists for: sessions restarted without their predecessor's
 context either did not know a task was open, or reconstructed a fraction of it.
 
-**Read in this order:** this file → `docs/agenda.md` § Selected work / Unselected findings → the selected plan.
-This is the owner-selected **P1 trial**, not a generally validated method. `PLANS.md` is a pointer, not another ledger.
-If the agenda is absent or conflicting, report the gap and reconcile records; do not select a plan by filename or age.
-**No selected effort is not the same as no unresolved work.**
+**Read in this order:** this file → the project's Kaneo board (`UDV Space` / `Alternative UDOP 3010
+Controls`) → the owning card and its linked plan/evidence. `docs/agenda.md` is historical only and is
+not the work tracker; `PLANS.md` is a pointer, not another ledger. If the board is unreachable or a
+card conflicts with the plan, report the gap and reconcile records; do not select a card by filename
+or age. **No selected card is not the same as no unresolved work.**
 
 - **A plan is required** for multi-session work, a consequential operation, or work with more than one verification
   milestone. A small bounded edit needs neither a plan nor ceremony.
@@ -547,35 +552,35 @@ If the agenda is absent or conflicting, report the gap and reconcile records; do
   constraints and explicit owner decisions; neither recency nor a draft label settles authority. If the shared source
   is unavailable, name that limitation; do not invent a replacement policy or claim its latest version was checked.
 - **States:** draft, ready for review, authorized, in progress, blocked, complete, superseded, cancelled. The plan
-  header and its selected entry in `docs/agenda.md` must agree, and an empty scope may simply say no task is selected.
+  header and its owning Kaneo card body must agree, and an empty scope may simply say no task is selected.
 - **Selection is not permission.** Record the owner's actual grant in the plan's authorization field and stop before
   exceeding it. Never select work by newest filename, an open checkbox, or an older plan's recommendation; and when a
   direction is selected without an implementation slice, say *ready for review* and name the next decision instead of
   inventing a feature to fill the plan.
 - **Keep implemented, verified, accepted and deployed separate**, and write a checkpoint that can be checked:
   established behaviour, its limits, and a concrete continuation point — "made progress" is not a checkpoint.
-- **At every pause** update the selected plan's checkpoint, align its agenda entry, and record the next objective and
-  stopping condition, marked agreed or proposed — a proposal is not a grant. A completed implementation checklist is
+- **At every pause** update the selected plan's checkpoint, reconcile it with the owning Kaneo card (body and a dated
+  comment if material), and record the next objective and stopping condition, marked agreed or proposed — a proposal
+  is not a grant. A completed implementation checklist is
   not a closed effort: close only what the evidence and the authority support, and give every remaining finding a
   durable disposition (selected, blocked, deferred, rejected, out of scope).
-- **So that nothing is kept twice:** the plan holds the working state; `docs/agenda.md`'s current-progress rows stay
-  short and point at the plan; durable semantics, contracts and reusable findings belong in their own document under
-  `docs/`, never only inside a plan; machine bindings belong in the machine-local hand-off, never in a tracked plan;
+- **So that nothing is kept twice:** the Kaneo card holds the current goal/solution, acceptance evidence, open items and
+  locators; a plan may hold richer working detail; durable semantics, contracts and reusable findings belong in their
+  own document under `docs/`, never only inside a card or plan; machine bindings belong in the machine-local hand-off, never in a tracked plan;
   and a **temporary transfer note** can never be the only home of unresolved work — it links the maintained records.
   Never a credential in any of them.
 
 ## Reporting intent and progress (binding)
 
 Progress that a later reader — human or agent — cannot reconstruct from the commits must be
-written where it lives: the current-progress record in `docs/agenda.md`, or the PR that
+written where it lives: the owning Kaneo card (body and comments), or the PR that
 carries the change. State the **intent** (the research question or capability the work
 serves), the **position**, and the **evidence** — the three things a commit message cannot
 carry on its own.
 
-- **When meaningful work changes state, update the existing row** in `docs/agenda.md`
-  § Current progress **in the same change that moves it**. Do not start a new report or
-  hand-off per session, and do not restate one status in the README, the agenda and a
-  hand-off at once.
+- **When meaningful work changes state, update the owning Kaneo card** (body in place, and a
+  comment for decisions/review) **in the same change that moves it**. Do not start a new report or
+  hand-off per session, and do not restate one status across README, card and hand-off at once.
 - **Name the state**, because they are different claims: *accepted* (landed and verified,
   with the evidence named), *proposed / conditional* (an agreed direction, or a trigger not
   yet reached — not current work), *superseded* (replaced by something named; do not re-open
@@ -588,7 +593,7 @@ carry on its own.
   now", "this is a possible extension, not current work", "this direction is accepted
   although it is not merged" — as a dated sentence in the current record or a comment on the
   issue/PR. No decision-document ceremony, and no turning a suggestion into a commitment.
-- **Avoid:** a new report per session; duplicating one status across README/agenda/hand-offs;
+- **Avoid:** a new report per session; duplicating one status across README/card/hand-offs;
   a dashboard id or payload in the repository; percent-complete estimates without a
   measurement; treating every TODO or open issue as the current priority; rewriting
   historical evidence so it agrees with today's summary.

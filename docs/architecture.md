@@ -344,7 +344,7 @@ implementation's own test fixture assumptions.
 
 | Question | Source |
 |---|---|
-| What is active right now? | [`agenda.md`](agenda.md) |
+| What is active right now? | the project's Kaneo board (`UDV Space` / `Alternative UDOP 3010 Controls`); [`agenda.md`](agenda.md) is historical |
 | What happened before, and which names are obsolete? | [`agenda-history.md`](agenda-history.md) |
 | What exactly is the signal-model contract? | [`signal-model-rework-plan.md`](signal-model-rework-plan.md) |
 | How should a new module or transform be structured? | [`pipeline-conventions.md`](pipeline-conventions.md) |
