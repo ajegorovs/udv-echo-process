@@ -1,0 +1,250 @@
+"""Offline tests for helper boundary mapping and the finite CLI seam."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from udv_echo_process.helper import (
+    DECLARATION_ONLY_FIELDS,
+    FINITE_CONTRACT_FIELDS,
+    BackendStatus,
+    FiniteProviderBackend,
+    HelperRefusal,
+    HelperSetup,
+    UnconfiguredBackend,
+)
+from udv_echo_process.helper.backend import finite_definition
+
+ROOT = Path(__file__).resolve().parents[1]
+BDD = ROOT / "data/automation-acceptance/finite-multiplex-20261029/mux-finite-01.BDD"
+
+
+def payload(participants=(1, 2), first=1, repeats=1, profiles=5):
+    channels = []
+    for index in range(1, 11):
+        channels.append(
+            {
+                "channel": index,
+                "probe": f"Channel {index}",
+                "quantity": "axial_velocity",
+                "frequency_khz": 4000,
+                "prf_us": 600,
+                "emissions": 50,
+                "gates": 80,
+                "first_gate_mm": 0,
+                "resolution_mm": 0.74,
+                "sound_speed_ms": 1500,
+                "burst_length": 4,
+                "angle_deg": 0,
+                "block_entry": "profiles",
+                "block_profiles": profiles,
+                "block_duration_s": 1,
+            }
+        )
+    return {
+        "channels": channels,
+        "mux": {
+            "participants": list(participants),
+            "first_channel": first,
+            "repeats": repeats,
+        },
+        "notes": "",
+    }
+
+
+def test_finite_definition_maps_only_participants_and_declares_the_rest():
+    setup = HelperSetup.model_validate(payload())
+    definition = finite_definition(setup)
+    assert definition["sequences"] == 1
+    assert [c["channel"] for c in definition["channels"]] == [1, 2]
+    assert definition["channels"][0]["profiles"] == 5
+    assert set(definition["channels"][0]) == set(FINITE_CONTRACT_FIELDS)
+    assert {"probe", "resolution_mm", "angle_deg"}.issubset(
+        set(DECLARATION_ONLY_FIELDS)
+    )
+
+
+def test_finite_definition_refuses_repeats_visit_order_and_duration_entry():
+    for changes, code in (
+        ({"repeats": 2}, "finite_contract_requires_single_sequence"),
+        ({"first": 2}, "first_channel_not_supported_by_finite_slice"),
+    ):
+        setup = HelperSetup.model_validate(
+            payload(participants=(1, 2), **changes)
+        )
+        with pytest.raises(HelperRefusal) as exc:
+            finite_definition(setup)
+        assert exc.value.code == code
+
+    raw = payload()
+    raw["channels"][0]["block_entry"] = "duration"
+    setup = HelperSetup.model_validate(raw)
+    with pytest.raises(HelperRefusal) as exc:
+        finite_definition(setup)
+    assert exc.value.code == "duration_entry_not_supported"
+
+
+def test_unconfigured_backend_reports_and_refuses(tmp_path):
+    backend = UnconfiguredBackend(tmp_path)
+    status = backend.status()
+    assert isinstance(status, BackendStatus)
+    assert status.configured is False and status.run_supported is False
+    report = backend.run(HelperSetup.model_validate(payload()), "test")
+    assert report["ok"] is False and report["reason"] == "backend_not_configured"
+
+
+def test_configured_status_refuses_missing_paths_or_store(tmp_path):
+    setup = HelperSetup.model_validate(payload())
+    missing = FiniteProviderBackend(
+        provider=tmp_path / "provider.py",
+        config=tmp_path / "config.json",
+        store_directory=tmp_path / "store",
+        data_dir=tmp_path / "data",
+    )
+    assert missing.status().configured is False
+    assert missing.run(setup, "test")["reason"] == "backend_not_configured"
+
+    provider = tmp_path / "provider.py"
+    provider.write_text(
+        FAKE_PROVIDER.replace("__FIXTURE__", repr(BDD.as_posix())),
+        encoding="utf-8",
+    )
+    config = tmp_path / "config.json"
+    store = tmp_path / "store"
+    provider.write_text("# placeholder\n", encoding="utf-8")
+    config.write_text("{}\n", encoding="utf-8")
+    store.mkdir()
+    ready = FiniteProviderBackend(
+        provider=provider, config=config, store_directory=store, data_dir=tmp_path / "data"
+    )
+    assert ready.status().configured is True
+    assert ready.status().run_supported is True
+
+
+FAKE_PROVIDER = '''\
+from __future__ import annotations
+import json
+import shutil
+from pathlib import Path
+
+BDD = Path(__FIXTURE__)
+
+
+def finite_preflight(*, request, config_path):
+    return {"ready": True}
+
+
+class Adapter:
+    def __init__(self, request, config):
+        self.request = request
+        self.config = config
+
+    def prepare(self):
+        return {"process_mode": "instrument"}
+
+    def configure(self):
+        return [{"phase": "configure"}]
+
+    def enable(self):
+        from udv_echo_process.acquire.finite import FiniteRunReceipt, FiniteRunRequest
+        request = FiniteRunRequest(
+            channels=tuple(sorted(c.channel for c in self.request.channels)),
+            sequences=1,
+            trigger_word=4,
+            mode_before=65585,
+            run_token="fixture",
+        )
+        receipt = FiniteRunReceipt(
+            run_token="fixture",
+            identity="fixture",
+            invocations=1,
+            pending_after_run=5,
+            record_dispatches=0,
+            stop_dispatches=0,
+        )
+        return request, receipt, {"native_calls": 0, "fixture": True}
+
+    def observe(self, request, receipt):
+        return {"outcome": "completed"}
+
+    def store(self):
+        path = self.request.store_directory / (self.request.name + ".BDD")
+        shutil.copyfile(BDD, path)
+        return {"ok": True, "path": str(path)}
+
+    def close(self):
+        return {
+            "ok": True,
+            "sessions_opened": 1,
+            "sessions": [
+                {
+                    "closed": True,
+                    "close_problem": None,
+                    "receipt_ok": True,
+                    "helper_exit": 0,
+                    "attach_exit": 0,
+                }
+            ],
+        }
+
+    def restore(self):
+        return [{"phase": "restore"}]
+
+    def verify(self):
+        keys = (
+            "controls_restored",
+            "multiplexing_disabled",
+            "participants_restored",
+            "trigger_unchanged",
+            "same_identity",
+            "ready_pending_zero_no_error",
+            "all_ten_tgc_unchanged",
+            "only_cached_words_differ",
+        )
+        return {"checks": {key: True for key in keys}}
+
+    def residual(self):
+        return {"read": "fixture"}
+
+    def source_evidence(self):
+        return {"fixture": True}
+
+
+def finite_backend(*, request, config_path):
+    return Adapter(request, json.loads(config_path.read_text(encoding="utf-8")))
+'''
+
+
+def test_provider_seam_runs_the_real_finite_command_with_a_fake_provider(
+    tmp_path,
+):
+    provider = tmp_path / "provider.py"
+    provider.write_text(
+        FAKE_PROVIDER.replace("__FIXTURE__", repr(BDD.as_posix())),
+        encoding="utf-8",
+    )
+    config = tmp_path / "config.json"
+    config.write_text("{}", encoding="utf-8")
+    store = tmp_path / "store"
+    store.mkdir()
+    data = tmp_path / "data"
+    backend = FiniteProviderBackend(
+        provider=provider,
+        config=config,
+        store_directory=store,
+        data_dir=data,
+    )
+    setup = HelperSetup.model_validate(payload())
+    report = backend.run(setup, "helper-wire-test")
+    assert report["ok"] is True, report
+    assert report["outcome"] == "stored_and_restored"
+    assert report["artifact"]["streams"] == 2
+    assert report["artifact"]["sha256"]
+    assert (store / "helper-wire-test.BDD").is_file()
+    assert (data / "runs" / "helper-wire-test.definition.json").is_file()
+
+    again = backend.run(setup, "helper-wire-test")
+    assert again["ok"] is False
+    assert again["reason"] == "run_name_definition_exists"
