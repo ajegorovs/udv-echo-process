@@ -146,10 +146,10 @@ the UI; 18 browser checks pass. All instrument-free.
   participants/repeats/first channel, per-channel block profile count, and
   dialog-only first-gate, sound-speed and burst-length fields with snapshot
   read-back and per-run restore, while live TGC tables are read as per-channel
-  digest facts and dialog-write recomputation is reported, while one live
-  finite trial was executed and stored through a separate private patched
-  provider (the general provider's finite preflight still refuses until the
-  reference and automatic Store-dialog workflow are wired into helper Run); see
+  digest facts and dialog-write recomputation is reported, and live finite
+  execution was verified end-to-end through the helper service's Run backend
+  with an explicitly supplied private provider that re-references the phase
+  engine, completes the Store dialog and restores the baseline; see
   [`dop3000/helper-field-matrix.md`](dop3000/helper-field-matrix.md#live-verification--2026-12-16-private-provider-not-in-this-repository).
 - The finite request carries only the seven fields above; the rest of the UI
   setup is a declaration and must not be described as applied.

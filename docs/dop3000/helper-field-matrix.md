@@ -224,12 +224,58 @@ helper seam against a running DOP instrument with no sensors attached:
     working-directory preference to the private store directory (a UI
     preference, not a parameter-image field; restore through the app UI if
     needed).
-- **Helper Run still not wired**: the general live helper provider's
-  `finite_preflight` still returns `ready: false` /
-  `live_finite_execution_not_enabled`; the trial used a separate private
-  patched provider and manual Store-dialog completion. Wiring helper UI Run to
-  a re-referenced finite provider plus the automatic Store-dialog directory
-  handling remains open.
+- **Helper Run live trial verified through the helper service backend**:
+  after the same baseline was applied through the private provider
+  (participants `[1,2]`, first 1, repeats 1, CH1/CH2 gates 80, 5 profiles
+  each, manual), the helper service's `FiniteProviderBackend` read-back the
+  setup (`read_back: true`) and `service.run` with name
+  `helper-live-finite-06` returned `ok: true`,
+  `outcome: "stored_and_restored"`, `restoration_owed: false`, and every
+  verification check true (`controls_restored`, `multiplexing_disabled`,
+  `participants_restored`, `trigger_unchanged`, `same_identity`,
+  `ready_pending_zero_no_error`, `all_ten_tgc_unchanged`,
+  `only_cached_words_differ`). The stored artifact is
+  `helper-live-finite-06.BDD` — 32,616 bytes, SHA-256
+  `17dc4036b8b8baeaebb5f7e2f610777397c432668dac2d8990f1d1b670522a12`,
+  recording id `sha256:f70f2e880ef2c59449d77c9f8165c8eaf6846cc75b778fd8658a011529ff8c9c`,
+  2 streams, channels 1/2, `[5,80]`, 80 gates. A direct CLI run through the
+  same provider also finished `stored_and_restored` for
+  `helper-live-finite-05.BDD` (SHA-256
+  `5baf297856352ca516bf19224155caf57b4805460012406ee32b034b454fb2ad`).
+  Configure was a single flag step, observation action `store_completed`, the
+  app's Store dialog was committed automatically (`dialog_committed: true`,
+  `stored: true`, 2 streams), and restoration was `flag:0` plus
+  `refresh-manual(1)`.
+  - The trial ran through a private provider that: re-references the phase
+    engine to the live baseline and writes the reference from the current
+    CH1/CH2 images; commits the Store dialog working directory when it differs;
+    allows measured display-cache word 93 changes in image equality; and
+    silences child-process chatter so the helper backend reads one JSON report
+    from stdout. Public helper source is unchanged; the provider is still
+    supplied explicitly.
+  - The helper service Run API was exercised in the interactive session; the
+    browser UI Run button itself was not clicked live (its offline browser
+    checks remain 18).
+  - **Private provider apply limitation**: changing both mux participants and
+    repeat count (and/or first channel) in one apply sends one multi-operation
+    actor plan; the application answers `pending command 2` after the first
+    switch, so the second mux operation is refused. Sequential one-field
+    applies succeed (three were used to reach the helper baseline and three to
+    restore the owner baseline). Sequentialising the provider's mux apply is
+    open.
+  - **Display-cache word 93**: on routing back to CH1 the application changed
+    channel image word 93 (`54→60` on the measured run), analogous to cached
+    words 52/53/83 but not in the engine's declared cache map; a public
+    engine would refuse it as `parameter_words_changed:1:93`. The private
+    engine admits it as a display cache only; setup and TGC equality are
+    unaffected.
+  - After the helper trials the owner baseline was restored in three
+    one-field provider applies: setup equals the owner backup, all ten TGC
+    digests match, and raw-image differences are limited to cached words
+    (`CH2: 52/53`, `CH3–9: 52/53/83`, `CH10: 53`). Global
+    `Mpx_Nb_Used_Channels` reads 2 and `Mpx_Simultaneous_Total_Gates` 160
+    while `Mpx_Mode`, participants, first channel, repeats, current channel
+    and block count match the owner baseline.
 - **Still refused without mutation**: assisted-channel writes (4–9),
   fractional/sub-second duration requests, TGC write/copy, quantity writes,
   native copy, complete-parameter-image equality checks.
