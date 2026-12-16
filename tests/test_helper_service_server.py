@@ -319,10 +319,12 @@ def test_configuration_read_and_provider_apply_round_trip_through_api():
                 "ok": False,
                 "reason": "stub_apply_refused",
                 "detail": "refused by fixture",
+                "restore_error": "stub restore error",
             }
             status, refused = api.post("/api/apply", {"setup": payload()})
             assert status == 200 and refused["ok"] is False
             assert refused["reason"] == "stub_apply_refused"
+            assert refused["restore_error"] == "stub restore error"
             # The refused apply does not replace the previously applied snapshot.
             assert service.applied.model_dump(mode="json") == changed
 

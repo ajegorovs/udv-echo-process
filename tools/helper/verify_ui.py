@@ -194,6 +194,18 @@ def verify_offline(browser, errors: list[str]) -> None:
         if page.locator("#probe").input_value() != f"Offline {i + 1}":
             ok = False
     check("offline channel buttons still switch all ten channels", ok)
+    page.locator('[data-channel="0"]').click()
+    page.locator("#frequency_khz").fill("4123")
+    page.locator("#copy-dest").select_option("1")
+    page.locator("#copy-deferred").click()
+    page.locator('[data-channel="1"]').click()
+    check(
+        "offline copy takes the selected channel settings to the chosen channel only",
+        page.locator("#frequency_khz").input_value() == "4123"
+        and page.locator("#probe").input_value() == "Offline 2"
+        and page.locator('[data-channel="2"]').click() is None
+        and page.locator("#frequency_khz").input_value() != "4123",
+    )
     context.close()
 
 

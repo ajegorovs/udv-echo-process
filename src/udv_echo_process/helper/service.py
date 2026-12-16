@@ -87,13 +87,17 @@ class HelperService:
             finally:
                 self._release_operation()
             if not result.get("ok"):
-                return {
+                refused = {
                     "ok": False,
                     "outcome": "refused",
                     "reason": result.get("reason", "configuration_refused"),
                     "detail": result.get("detail", ""),
                     "scope": "provider",
                 }
+                for key in ("restore_error", "restoration_owed"):
+                    if key in result:
+                        refused[key] = result[key]
+                return refused
             effective = HelperSetup.model_validate(result.get("setup", payload["setup"]))
             self.applied = effective
             output = {
