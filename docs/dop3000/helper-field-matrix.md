@@ -138,14 +138,23 @@ helper seam against a running DOP instrument with no sensors attached:
   images (observed channel-10 words 53/83/93) relative to an older snapshot;
   those cache words are not mapped configuration fields. The provider refuses
   active multiplexing (`Mpx_Mode` bit 1) and single-channel mux targets.
-- **Accepted block count**: helper read now maps each channel's stored
+- **Accepted block count**: helper read maps each channel's stored
   profiles-per-block from its native image word 51 (observed 5 for channels
-  1–2, 100 for 3–9, 1 for 10); the requested duration is not stored by the
-  application in this slice and block fields remain read-only on apply.
-- **Still refused without mutation**: assisted-channel writes (4–9), block
-  profile/entry changes, TGC, dialog-only fields (first gate, sound speed,
-  burst length), quantity writes, copy, normalization and complete-parameter-
-  image equality checks.
+  1–2, 100 for 3–9, 1 for 10).
+- **Block profile apply (live-verified)**: the native value-button actor writes
+  `Btn_Mpx_Nb_Profiles` for the routed channel. Channel 1 changed `5→6→5` with
+  word 51 and the global cache matching (`6`, then restored), raw images and
+  all words identical after restore.
+- **Duration entry is NOT enabled**: setting `Btn_Mpx_Nb_Seconds` to 1 made the
+  application normalize profiles from `5→66`; setting seconds back to 0 left
+  profiles at `0`, so restoring the baseline required an explicit profile
+  write. Because the schema does not yet carry requested-vs-accepted blocks as
+  two facts, `block_entry`/`block_duration_s` differences remain refused; this
+  measurement is the baseline for the requested/accepted split.
+- **Still refused without mutation**: assisted-channel writes (4–9),
+  duration-entry/block_entry changes, TGC, dialog-only fields (first gate,
+  sound speed, burst length), quantity writes, native copy, complete-
+  parameter-image equality checks.
 - **Not yet covered**: same list plus live finite run through the helper.
 
 This measured only the bounded seam; it does not close ALT-2 field coverage or
