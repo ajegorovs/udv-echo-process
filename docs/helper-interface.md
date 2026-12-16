@@ -2,10 +2,11 @@
 
 The helper is a **localhost-only** companion over the ten-channel/multiplexer
 configuration. This is the first wiring slice: the UI, durable presets and an
-explicit seam to the existing finite acquisition command work; native channel
-read/write, copy, duration normalization and exit/reset operations are **not**
-implemented here (ALT-2/ALT-3/ALT-4 remain the contract). No live instrument
-action has been exercised for this slice.
+explicit seam to the existing finite acquisition command work; the helper
+itself does not implement native channel read/write, copy, duration
+normalization or exit/reset operations (ALT-2/ALT-3/ALT-4 remain the
+contract). Live instrument actions are claimed only where the live-verification
+section below records them.
 
 ## Run
 
@@ -94,8 +95,11 @@ current public finite contract limits what this slice can carry:
 - `first_channel` must be the lowest participating channel — otherwise
   `first_channel_not_supported_by_finite_slice` (the public workflow visits
   channels in ascending order);
-- `block_entry` must be `profiles` — duration entry is refused as
-  `duration_entry_not_supported` (no guessed conversion);
+- `block_entry` must be `profiles` for the finite command request — duration
+  entry is refused as `duration_entry_not_supported` (no guessed conversion);
+  the machine-local provider's configuration apply accepts whole-second
+  duration requests and returns the accepted profile count plus a
+  `duration_normalized` fact;
 - helper fields `probe, first_gate_mm, resolution_mm, sound_speed_ms,
   burst_length, angle_deg` are **declaration-only** in this slice and are not
   applied by the finite path.
@@ -134,9 +138,9 @@ the UI; 18 browser checks pass. All instrument-free.
 ## Limits
 
 - No native channel parameter read/write implementation in this repository, no
-  copy implementation, no duration-to-profile normalization and no active
-  exit/reset operations. Configuration read/apply only exist as the
-  provider-owned seam above. A machine-local development provider (not shipped)
+  copy implementation, no duration-to-profile normalization inside the helper
+  itself and no active exit/reset operations. Configuration read/apply only
+  exist as the provider-owned seam above. A machine-local development provider (not shipped)
   exercised live read and a bounded manual-channel column-field apply with
   exact native-snapshot restore, plus disabled-mode mux recipe writes for
   participants/repeats/first channel, per-channel block profile count, and

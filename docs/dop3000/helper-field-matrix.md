@@ -48,7 +48,7 @@ Evidence classes:
 | First channel | 1..10, must be participant | start channel | crop `UI-MENU-10`; manual §11; mechanism: `Mpx_Mode` bits 16–19 (`ItemIndex+1`) | finite slice currently supports only lowest participant; full traversal order not measured |
 | Sequence repeats | integer ≥1 | sequence count | crop `UI-MENU-10`; manual §11.2; mechanism cached word 53 vs live `Mpx_Nb_Sequences` | finite contract currently limits `sequences` to 1; live/global count must be read, cached word is not live truth |
 | Per-channel block request | profiles count **or** duration seconds | requested desired setting | crop `UI-MENU-10` (`Acquire [n] Profiles or during [s] seconds`) | duration entry updates profile count to closest achievable (owner CH2: 1 s → 24 profiles / 0.96 s); no public conversion law |
-| Per-channel block accepted | accepted profile count + closest duration | **must be distinct from request** | owner report; manual 100 ms minimum per channel recommendation | helper schema currently has only one profile count + one duration field (not yet split into requested/accepted); **gap** |
+| Per-channel block accepted | accepted profile count + normalized duration fact | **must be distinct from request** | owner report; manual 100 ms minimum per channel recommendation | live provider returns accepted profiles and a `duration_normalized` fact; schema still carries one requested block shape; **partial** |
 | Finite / roll-over flag | boolean control (polarity control-specific) | finite-stop vs roll-over | crop `UI-MENU-10` (`Roll over the channels`); mechanism: bit 0 set = finite-stop | roll-over not selected in first milestone; preserve as-is if not changing |
 | External trigger | word / mode | preserve only | crop `UI-OVERLAY-11`; mechanism trigger word 4 measured | preserve, do not modify in helper scope |
 | Enable multiplexer | command/state | explicit operator action | manual §11.2; mechanism native handler starts acquisition path | no normal mux Stop; Disable mux and Clear & restart are separate actions; not wired in helper backend mode |
@@ -145,12 +145,20 @@ helper seam against a running DOP instrument with no sensors attached:
   `Btn_Mpx_Nb_Profiles` for the routed channel. Channel 1 changed `5→6→5` with
   word 51 and the global cache matching (`6`, then restored), raw images and
   all words identical after restore.
-- **Duration entry is NOT enabled**: setting `Btn_Mpx_Nb_Seconds` to 1 made the
-  application normalize profiles from `5→66`; setting seconds back to 0 left
-  profiles at `0`, so restoring the baseline required an explicit profile
-  write. Because the schema does not yet carry requested-vs-accepted blocks as
-  two facts, `block_entry`/`block_duration_s` differences remain refused; this
-  measurement is the baseline for the requested/accepted split.
+- **Duration entry (live-verified with normalization)**: native storage keeps
+  only the accepted profile count (image word 51); the seconds value is an
+  input control cache, not a stored parameter. A provider apply requested
+  `block_entry: "duration", block_duration_s: 1.0` on channel 1: the native
+  `Btn_Mpx_Nb_Seconds` write made the application accept `66` profiles
+  (`5→66`); the returned effective setup reported `block_entry: "profiles",
+  block_profiles: 66` plus fact `duration_normalized` (`requested_seconds: 1.0`,
+  `baseline_profiles: 5`, `accepted_profiles: 66`, `stored_form: profiles`).
+  Baseline restore (`block_profiles: 5`) returned exact raw images/words/TGC.
+  Fractional or sub-second duration requests are refused
+  (`live_duration_requires_whole_seconds`) because this slice's native value
+  control is only measured with whole seconds ≥ 1. The schema still carries
+  one requested block shape rather than separate requested/accepted fields;
+  the normalized fact records the accepted count.
 - **Dialog text fields (live-verified)**: sound speed and first-gate depth are
   written through the app's own `Operating parameters` dialog, accepted, and
   re-read on a reopened dialog. Channel 1 sound speed `1480→1481→1480` returned
@@ -186,8 +194,8 @@ helper seam against a running DOP instrument with no sensors attached:
   needs a fresh reference snapshot for this instance's current controls and
   remains open.
 - **Still refused without mutation**: assisted-channel writes (4–9),
-  duration-entry/block_entry changes, TGC write/copy, quantity writes, native
-  copy, complete-parameter-image equality checks.
+  fractional/sub-second duration requests, TGC write/copy, quantity writes,
+  native copy, complete-parameter-image equality checks.
 - **Not yet covered**: same list plus a live finite run through the helper.
 
 This measured only the bounded seam; it does not close ALT-2 field coverage or
