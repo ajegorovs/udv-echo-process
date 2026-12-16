@@ -151,11 +151,23 @@ helper seam against a running DOP instrument with no sensors attached:
   write. Because the schema does not yet carry requested-vs-accepted blocks as
   two facts, `block_entry`/`block_duration_s` differences remain refused; this
   measurement is the baseline for the requested/accepted split.
+- **Dialog text fields (live-verified)**: sound speed and first-gate depth are
+  written through the app's own `Operating parameters` dialog, accepted, and
+  re-read on a reopened dialog. Channel 1 sound speed `1480→1481→1480` returned
+  exact raw/setup state, with resolution derived `1.85→1.85125→1.85` and first
+  gate derived `13.246→13.25495→13.246` and restored. First gate request `14`
+  was accepted as `13.986` (dialog text `14`); restoring text `13.246` returned
+  exact word 9/raw baseline. The dialog's own integer display for this row is
+  not the accepted value — the read-back is the authority.
+- **Burst length (live-verified)**: the public dialog transaction wrote channel
+  1 burst `10→12→10` (`state: verified`); sampling volume re-selected
+  `1.850→2.220→1.850`; helper setup, all native words and raw images matched
+  baseline after restore. No sampling-volume value is stored in the helper
+  schema; the dialog read-back is reported as evidence.
 - **Still refused without mutation**: assisted-channel writes (4–9),
-  duration-entry/block_entry changes, TGC, dialog-only fields (first gate,
-  sound speed, burst length), quantity writes, native copy, complete-
-  parameter-image equality checks.
-- **Not yet covered**: same list plus live finite run through the helper.
+  duration-entry/block_entry changes, TGC read/write/copy, quantity writes,
+  native copy, complete-parameter-image equality checks.
+- **Not yet covered**: same list plus a live finite run through the helper.
 
 This measured only the bounded seam; it does not close ALT-2 field coverage or
 the ALT-3 safe apply contract.
