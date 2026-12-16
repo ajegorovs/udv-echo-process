@@ -173,6 +173,18 @@ helper seam against a running DOP instrument with no sensors attached:
   records `tgc_recomputed`/`tgc_unchanged` facts rather than silently hiding
   the coupling. TGC is still **not in the helper schema** and has no write or
   native-copy path in this slice.
+- **Quantity switch attempt (not enabled)**: the legacy menu-host route to
+  `Compute > Echo` on the current channel opened a warning guard (the
+  sampling-volume guard panel at `(313,484,664,635)`), which was answered at
+  its safe end; channel image word 31 did not change on any channel, and raw
+  images, TGC digests and words matched the pre-attempt baseline after the
+  guard was dismissed. Quantity writes remain refused.
+- **Live finite execution (explicitly refused)**: the private provider now
+  exports `finite_preflight` returning `ready: false` with reason
+  `live_finite_execution_not_enabled`; `udv-acquire finite --check` reports
+  `outcome: refused_preflight` and the same reason. A live finite provider
+  needs a fresh reference snapshot for this instance's current controls and
+  remains open.
 - **Still refused without mutation**: assisted-channel writes (4–9),
   duration-entry/block_entry changes, TGC write/copy, quantity writes, native
   copy, complete-parameter-image equality checks.
