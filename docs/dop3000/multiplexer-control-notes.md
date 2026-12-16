@@ -4,6 +4,67 @@ These are bounded findings for the selected
 [finite recording effort](../plans/background-multiplex-recording.md), not a working-control inventory.
 The capability register remains [message-route port](../plans/message-route-port.md).
 
+## Channel configuration, block sizing and mux completion
+
+**Owner clarification, 2026-12-16; not a new live probe.** The helper must follow the
+application's existing channel model rather than invent a separate four-sensor parameter set:
+
+- There are ten reusable channel configurations. Editing/selecting a channel, including it in
+  the mux, and choosing the first mux channel are distinct operations. Multiplexing reuses the
+  participating channels' configurations and their per-channel profile/block amounts, with a
+  shared sequence count. The current experiment uses four participants; the configuration
+  inventory is still ten channels.
+- Mux setup ticks the 1-10 participating channels, sets
+  `Repeat the acquisition sequence <n> times`, and picks
+  `Start the sequence by using channel <1..10>`. The Channels window's committed caption
+  oracle is **UI-MENU-10** ([`menu-channels.png`](ui-crops/menu-channels.png), indexed in
+  [`ui-element-index.md`](ui-element-index.md)); no new screenshot is required.
+- Quantity is per channel: for example one channel can measure echo and another velocity.
+  Velocity is the owner's usual case, not a requirement that every participant match.
+- The original application supports copying one channel's parameters to another through
+  `Apply parameters from channel <source>` with two routes: `To current channel` and
+  `To all used channels`. A real copy must account for the complete parameter image **and the
+  separate TGC block** per destination, leaving destination identity, non-participants and
+  unrelated channels unchanged; copying only the visible subset in a UI draft is not proof of
+  full copy semantics.
+- A channel block can be entered as profile count or duration (`Acquire <n> Profiles or during
+  <s> seconds`). These are two entry routes to one device-normalized block definition, not an
+  independent time limit plus an independent profile limit. Entering duration updates the
+  profile count to the closest achievable count (half a profile is impossible). Every channel
+  rolled during mux needs its block set, and both the accepted count and closest duration are
+  read back. The owner reports entering **1 s** for channel 2 and seeing **24 profiles /
+  0.96 s** returned. That is a configuration-specific operator observation, not an
+  independently measured conversion law.
+- Enabling the multiplexer starts a live feed that rolls through the prescribed channel
+  sequence; pause, record and **Clear & restart** are available. Whether recording
+  auto-finishes depends on the `Roll over the channels` boolean and auto-recording mode; in
+  auto-recording mode the Record button is still present. If it is not recording, the owner's
+  sequence is Clear & restart -> Record; otherwise wait for finish -> Do store. Record these
+  observed flows as operator reports. In **multiplexer mode there is no normal
+  Stop-recording operation**: do not extrapolate the regular-mode record/stop handler to an
+  active mux recording or make a manual-Stop implementation a prerequisite for the finite mux
+  helper. **Clear & restart** and **Disable multiplexer** are distinct available actions, not
+  aliases for Stop; their effects on active acquisition, retained data, channel configuration
+  and final mode must be observed before automation claims success. The owner reports Clear &
+  restart returning to the pause-record-clear context; no non-destructive partial-record
+  guarantee is implied.
+- The owner also observed abnormal application behaviour after earlier tinkering, surviving a
+  restart: at one point multiplexed measurement with different sensor frequencies was refused,
+  then later worked. Record this as an operator observation about the state of that
+  installation, not as a control contract or a measured law.
+
+The manual's [multiplexer chapter](manual-reference/11-using-the-multiplexer.md) supports
+independent channel parameters/quantities, copy-from-channel, participation, first channel,
+sequence count, finite completion versus roll-over, and disabling multiplexing. The duration
+example, the copy-to-all-used route, the enable/rolling flow and the explicit active-mux Stop
+correction above are attributed to the owner rather than silently promoted to new device-test
+evidence. Regular-mode Start/Stop evidence and the bounded finite trials below remain valid
+within their original scopes.
+
+The current helper milestone is configure/save/reload/run/complete/store/repeat, with individual
+idle-time tweaks, not a parametric sweep or camera synchronization. The superseded initial UI
+prototype's manual mux Stop does not describe the application.
+
 ## Distinguish the two channel rows
 
 The Channels surface (caption oracle **UI-MENU-10** in the
