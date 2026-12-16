@@ -9,7 +9,7 @@ metadata:
   hermes:
     tags: [windows, gui, automation, win32, dop3010, udop, acquisition]
     category: software-development
-    related_skills: [windows-gui-automation, udv-live-gui-probe]
+    related_skills: [windows-gui-automation]
 ---
 
 # Driving the DOP3010/UDOP application
@@ -21,18 +21,13 @@ be useful; where the profile-global `windows-gui-automation` skill states a gene
 project-local skill shadows a profile-global one of the same name: this overlay stays named
 `udop-acquisition`, and no copy of the general skill may be committed here under its own name.
 
-**The profile-global copies are not the authority for this instrument, and two of them are stale.**
-`windows-gui-automation` carries instrument-named references (`dop3010-sweep-automation.md`,
-`dop3010-measurement-screen-surface.md`) and `udv-live-gui-probe` carries live-probe notes; both predate
-the sparse pass, so they still state the retired size signature, the planning-law period and `~8.4 s`
-retention that this file corrects. Read them for the general craft and for the dispatch route, never for
-a DOP3010 measurement. Which of their claims are superseded is settled by measuring the instrument, not
-by preferring the newer file.
+**This project skill owns instrument-specific GUI probing.** Use `windows-gui-automation` for general
+Win32 technique, not instrument measurements. The retired profile probe is historical recovery material,
+not a current source of device settings or authority to operate the instrument. Read
+[the guarded live-probe workflow](references/guarded-live-probes.md) before any live dispatch; use
+`tools/live/README.md` and the actual runner for transport, and `docs/dop3000/` for instrument semantics.
+Resolve disagreements from current source and authorized evidence, not timestamps.
 
-Put a lesson in exactly one home. A general Windows-GUI rule belongs in `windows-gui-automation`; a
-DOP3010 fact belongs here or in `docs/dop3000/`; dispatch mechanics belong in `tools/live/README.md` and
-the profile-global `udv-live-gui-probe`. When two sources disagree, measure the current process and
-application state and then correct the loser — never leave both claims standing.
 
 The project-specific work is the instrument's own screen, its parameter dialog, the record/store cycle,
 the sweep/campaign commands in `src/udv_echo_process/acquire/`, the probes in `tools/live/`, the crops
