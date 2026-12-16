@@ -30,6 +30,11 @@ bundled in the repository.
   and Run through the JSON API, and displays the returned report. When no API
   responds (opened as a local file), the same page stays in its offline demo
   mode.
+- **Helper-state copy**: the channel editor's Copy parameters control copies the
+  selected channel's editable helper settings into one chosen destination
+  channel (keeping the destination's probe label) and marks the setup as a
+  working change. This is not a native UDOP copy: the complete native parameter
+  image and separate TGC block are not copied by the helper.
 - **Presets**: `GET/POST /api/state`, `POST /api/presets/save`,
   `POST /api/presets/load`. The store (`presets.json`) refuses unknown format,
   corrupt records and blank names; versions only increase. Records contain no
@@ -114,9 +119,9 @@ API round-trips, refusals, configuration-provider read/apply wiring and one
 end-to-end provider seam using a fake provider and the committed 1+2 BDD
 fixture. The browser script covers the static offline page plus the served flow
 (state, backend status flags, provider read populating the setup, provider
-apply writing the fake instrument state, save/load persisted on disk, stored
-fake-provider run, refusal, reload without browser storage, no JS errors). All
-instrument-free.
+apply writing the fake instrument state, helper-state channel copy, save/load
+persisted on disk, stored fake-provider run, refusal, reload without browser
+storage, no JS errors). All instrument-free.
 
 ## Limits
 
@@ -124,7 +129,7 @@ instrument-free.
   copy implementation, no duration-to-profile normalization and no active
   exit/reset operations. Configuration read/apply only exist as the
   provider-owned seam above. A machine-local development provider (not shipped)
-  exercised live read and a bounded current-channel column-field apply with
+  exercised live read and a bounded manual-channel column-field apply with
   exact native-snapshot restore; see
   [`dop3000/helper-field-matrix.md`](dop3000/helper-field-matrix.md#live-verification--2026-12-16-private-provider-not-in-this-repository).
 - The finite request carries only the seven fields above; the rest of the UI

@@ -121,17 +121,19 @@ helper seam against a running DOP instrument with no sensors attached:
   `_OP_PARAM` (frequency, PRF, gates, emissions, sound speed, burst length,
   angle). The helper schema's `probe` label and `block_duration_s` in profile
   mode are declared placeholders; TGC is still not read.
-- **Bounded apply**: only the currently routed channel and six parameter-column
-  fields were writable (`frequency_khz`, `prf_us`, `emissions`, `gates`,
-  `resolution_mm`, `angle_deg`; resolution before gates). A live test changed
-  channel 1 emissions `8→9`, verified the new value through a fresh native
-  snapshot, then restored `9→8`; raw images and all words returned identical to
-  baseline. A request differing on another channel, on the mux recipe, or on a
-  read-only field was refused without mutation.
-- **Not yet covered**: non-current channel routing/writes, TGC copy/write,
-  dialog-only fields (first gate, sound speed, burst length), throughput type
-  (quantity) writes, mux recipe writes, block normalization and complete-
-  parameter-image equality checks.
+- **Bounded apply**: six parameter-column fields are writable
+  (`frequency_khz`, `prf_us`, `emissions`, `gates`, `resolution_mm`,
+  `angle_deg`; resolution before gates) on manual channels by routing through
+  the application's own channel selection and restoring the baseline display
+  channel afterwards. Live UI tests changed channel 1 emissions `8→9` and
+  channel 2 emissions `50→51`, verified each through a fresh native snapshot,
+  then restored them; raw images and all words returned identical to baseline
+  with the current channel back at 1. Assisted channels (4–9), the mux recipe,
+  read-only fields and non-exact read-backs were refused without mutation.
+- **Not yet covered**: assisted-channel writes, TGC copy/write, dialog-only
+  fields (first gate, sound speed, burst length), quantity writes, mux recipe
+  and block writes, copy, normalization and complete-parameter-image equality
+  checks.
 
 This measured only the bounded seam; it does not close ALT-2 field coverage or
 the ALT-3 safe apply contract.
