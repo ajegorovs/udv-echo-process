@@ -104,6 +104,38 @@ Still open (explicit blockers before a complete recall/apply contract):
    unrelated channels) and **Disable/Clear & restart** effects remain
    unimplemented and must be qualified separately.
 
+## Live verification — 2026-12-16 (private provider, not in this repository)
+
+A private development provider (machine-local, not committed) exercised the
+helper seam against a running DOP instrument with no sensors attached:
+
+- **Read-only snapshot**: identity checked against the observed process; all ten
+  native channel images and the multiplexer words decoded without mutation.
+  Participants came from the `Mpx_Mode` participant bits (observed
+  `{1, 2, 10}`), first channel from bits 16–19 (`1`), repeats from
+  `Mpx_Nb_Sequences` (`5`), block from `Mpx_Nb_Profiles`/`Mpx_Nb_Seconds`
+  (`5` profiles / `0` s).
+- **Field decoding used**: quantity from op word 31 (`0` velocity, `1` echo),
+  resolution from the acquisition-rate gate-step decode, first gate from the
+  gate-depth equation, and the remaining scalar fields straight from
+  `_OP_PARAM` (frequency, PRF, gates, emissions, sound speed, burst length,
+  angle). The helper schema's `probe` label and `block_duration_s` in profile
+  mode are declared placeholders; TGC is still not read.
+- **Bounded apply**: only the currently routed channel and six parameter-column
+  fields were writable (`frequency_khz`, `prf_us`, `emissions`, `gates`,
+  `resolution_mm`, `angle_deg`; resolution before gates). A live test changed
+  channel 1 emissions `8→9`, verified the new value through a fresh native
+  snapshot, then restored `9→8`; raw images and all words returned identical to
+  baseline. A request differing on another channel, on the mux recipe, or on a
+  read-only field was refused without mutation.
+- **Not yet covered**: non-current channel routing/writes, TGC copy/write,
+  dialog-only fields (first gate, sound speed, burst length), throughput type
+  (quantity) writes, mux recipe writes, block normalization and complete-
+  parameter-image equality checks.
+
+This measured only the bounded seam; it does not close ALT-2 field coverage or
+the ALT-3 safe apply contract.
+
 ## Sources
 
 - [Multiplexer manual chapter](manual-reference/11-using-the-multiplexer.md)
