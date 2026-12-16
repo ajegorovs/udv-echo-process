@@ -65,6 +65,15 @@ The current helper milestone is configure/save/reload/run/complete/store/repeat,
 idle-time tweaks, not a parametric sweep or camera synchronization. The superseded initial UI
 prototype's manual mux Stop does not describe the application.
 
+**Helper UI convergence (owner direction, 2026-12-16; UI scope, not device capability).** The
+offline helper UI draft now uses a row of channel-number buttons (only the number) to switch the
+settings editor for that channel. Each channel's profile-count acquisition block, mux participation
+and first-channel choice live together in one ten-row multiplexer table (per-channel duration in
+seconds is omitted until UDOP read-back supplies it). Parameter copying is shown as a deferred
+placeholder — dropdown of the other nine channels plus a disabled action — rather than implemented
+in the prototype; the real adapter must still preserve the complete parameter image and separate
+TGC block per destination.
+
 ## Distinguish the two channel rows
 
 The Channels surface (caption oracle **UI-MENU-10** in the
