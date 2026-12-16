@@ -58,7 +58,37 @@ class Handler(BaseHTTPRequestHandler):
             payload["detail"] = detail
         self._json(status, payload)
 
-    def _read_json(self) -> dict:
+    def _require_loopback_host(self) -> None:
+        host_header = self.headers.get("Host")
+        if not host_header:
+            raise HelperRefusal("host_missing", "Host header is required.")
+        parsed = urlparse("//" + host_header)
+        if parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
+            raise HelperRefusal("host_not_loopback", "Host must be a loopback address.")
+
+    def _require_post_origin(self) -> None:
+        self._require_loopback_host()
+        content_type = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if content_type != "application/json":
+            raise HelperRefusal(
+                "unsupported_media_type", "Content-Type must be application/json."
+            )
+        origin = self.headers.get("Origin")
+        if origin is None:
+            return
+        parsed_origin = urlparse(origin)
+        host = self.headers.get("Host")
+        if (
+            parsed_origin.scheme not in ("http", "https")
+            or parsed_origin.hostname not in ("127.0.0.1", "localhost", "::1")
+            or not host
+            or parsed_origin.netloc.lower() != host.lower()
+        ):
+            raise HelperRefusal(
+                "origin_not_allowed", "Origin must match the loopback helper origin."
+            )
+
+    def _read_raw_body(self) -> bytes:
         raw_length = self.headers.get("Content-Length")
         if raw_length is None:
             raise HelperRefusal("content_length_missing", "Content-Length is required.")
@@ -68,8 +98,11 @@ class Handler(BaseHTTPRequestHandler):
             raise HelperRefusal("content_length_invalid", "Invalid Content-Length.") from exc
         if length < 0 or length > MAX_BODY_BYTES:
             raise HelperRefusal("request_too_large", "Request body is too large.")
+        return self.rfile.read(length)
+
+    def _parse_json_body(self, raw: bytes) -> dict:
         try:
-            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            body = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise HelperRefusal("json_invalid", f"Request body is not JSON: {exc}") from exc
         if not isinstance(body, dict):
@@ -79,6 +112,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         path = urlparse(self.path).path
         try:
+            self._require_loopback_host()
             if path in ("/", "/index.html"):
                 data = self.server.index_path.read_bytes()
                 self.send_response(200)
@@ -93,6 +127,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, {"ok": True})
             else:
                 self._error(404, "not_found", f"No route for {path}.")
+        except HelperRefusal as exc:
+            self._error(403, exc.code, exc.detail)
         except Exception as exc:  # noqa: BLE001 - local API boundary
             self._error(500, "internal_error", f"{type(exc).__name__}: {exc}")
 
@@ -111,10 +147,13 @@ class Handler(BaseHTTPRequestHandler):
             self._error(404, "not_found", f"No route for {path}.")
             return
         try:
-            body = self._read_json()
+            raw = self._read_raw_body()
+            self._require_post_origin()
+            body = self._parse_json_body(raw)
             self._json(200, handler(body))
         except HelperRefusal as exc:
-            self._error(400, exc.code, exc.detail)
+            status = 415 if exc.code == "unsupported_media_type" else (403 if exc.code in ("host_missing", "host_not_loopback", "origin_not_allowed") else 400)
+            self._error(status, exc.code, exc.detail)
         except PresetStoreError as exc:
             status = 404 if exc.code == "preset_not_found" else 400
             self._error(status, exc.code, exc.detail)

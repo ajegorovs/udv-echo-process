@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from udv_echo_process.helper import (
     BackendStatus,
+    HelperRefusal,
     HelperService,
     HelperSetup,
     PresetStore,
@@ -320,13 +321,24 @@ def test_configuration_read_and_provider_apply_round_trip_through_api():
                 "reason": "stub_apply_refused",
                 "detail": "refused by fixture",
                 "restore_error": "stub restore error",
+                "restoration_owed": True,
             }
             status, refused = api.post("/api/apply", {"setup": payload()})
             assert status == 200 and refused["ok"] is False
             assert refused["reason"] == "stub_apply_refused"
             assert refused["restore_error"] == "stub restore error"
-            # The refused apply does not replace the previously applied snapshot.
-            assert service.applied.model_dump(mode="json") == changed
+            # A refusal with restoration debt clears the applied snapshot.
+            assert service.applied is None
+            state = api.get("/api/state")[1]
+            assert state["applied"] is None and state["applied_scope"] is None
+
+            backend.apply_result = {
+                "ok": False,
+                "reason": "stub_apply_refused_without_mutation",
+                "detail": "refused before write",
+            }
+            assert api.post("/api/apply", {"setup": payload()})[1]["ok"] is False
+            assert service.applied is None
 
             backend.read_result = {
                 "ok": False,
@@ -336,7 +348,129 @@ def test_configuration_read_and_provider_apply_round_trip_through_api():
             status, refused_read = api.post("/api/read", {})
             assert status == 200 and refused_read["ok"] is False
             assert refused_read["reason"] == "stub_read_refused"
+
+            # Unverified read does not leave an applied snapshot eligible for Run.
+            backend.read_result = {
+                "ok": True,
+                "setup": payload(),
+                "read_back": False,
+            }
+            status, unverified = api.post("/api/read", {})
+            assert status == 200 and unverified["ok"] is True
+            assert unverified["read_back"] is False
+            assert service.applied is None
+            # Verified read records its scope and read-back state.
+            backend.read_result = {
+                "ok": True,
+                "setup": payload(),
+                "read_back": True,
+            }
+            assert api.post("/api/read", {})[0] == 200
+            state = api.get("/api/state")[1]
+            assert state["applied"] == payload()
+            assert state["applied_scope"] == "read_back"
+            assert state["applied_instrument_read_back"] is True
         finally:
             httpd.shutdown()
             httpd.server_close()
             thread.join(timeout=5)
+
+
+def test_run_name_validation_rejects_path_traversal_through_api(server):
+    service, _httpd, api = server
+    backend = StubBackend()
+    service.backend = backend
+    assert api.post("/api/apply", {"setup": payload()})[0] == 200
+    for name in ("../escape", "a/b", "a\\b", "..", ""):
+        status, refused = api.post("/api/run", {"name": name, "setup": payload()})
+        assert status == 400 and refused["error"] == "run_name_invalid"
+    assert backend.calls == []
+    assert not (service.data_dir / "escape.definition.json").exists()
+    assert not (service.data_dir.parent / "escape.definition.json").exists()
+
+
+def test_security_headers_reject_non_json_wrong_origin_and_bad_host(server):
+    import http.client
+
+    _service, httpd, _api = server
+    host, port = httpd.server_address[:2]
+    body = json.dumps({"setup": payload()})
+
+    def raw(method, path, headers, payload=None):
+        connection = http.client.HTTPConnection(host, port, timeout=10)
+        try:
+            connection.request(method, path, body=payload, headers=headers)
+            response = connection.getresponse()
+            data = response.read().decode("utf-8")
+            return response.status, data
+        finally:
+            connection.close()
+
+    status, data = raw("POST", "/api/apply", {"Host": f"{host}:{port}"}, body)
+    assert status == 415 and '"unsupported_media_type"' in data
+
+    status, data = raw(
+        "POST",
+        "/api/apply",
+        {
+            "Host": f"{host}:{port}",
+            "Content-Type": "application/json",
+            "Origin": "http://evil.example",
+        },
+        body,
+    )
+    assert status == 403 and '"origin_not_allowed"' in data
+
+    status, data = raw(
+        "POST",
+        "/api/apply",
+        {"Host": "evil.example", "Content-Type": "application/json"},
+        body,
+    )
+    assert status == 403 and '"host_not_loopback"' in data
+
+    status, data = raw("GET", "/api/state", {"Host": "evil.example"})
+    assert status == 403 and '"host_not_loopback"' in data
+
+    # Same-origin loopback Origin is accepted.
+    status, data = raw(
+        "POST",
+        "/api/apply",
+        {
+            "Host": f"{host}:{port}",
+            "Content-Type": "application/json",
+            "Origin": f"http://{host}:{port}",
+        },
+        body,
+    )
+    assert status == 200 and '"ok": true' in data
+
+
+def test_concurrent_apply_and_run_are_serialized(tmp_path):
+    import time
+
+    class SlowBackend(StubBackend):
+        def apply_configuration(self, setup):
+            self.apply_calls.append(setup)
+            time.sleep(0.2)
+            return {"ok": True, "setup": setup.model_dump(mode="json"), "read_back": True}
+
+    backend = SlowBackend(config_apply=True)
+    service = make_service(tmp_path, backend)
+    first = payload()
+    second = payload(participants=(1, 2))
+    outcomes: list[object] = []
+
+    def apply_first():
+        outcomes.append(service.apply({"setup": first}))
+
+    thread = threading.Thread(target=apply_first)
+    thread.start()
+    time.sleep(0.05)
+    try:
+        with pytest.raises(HelperRefusal) as exc:
+            service.apply({"setup": second})
+        assert exc.value.code == "run_in_progress"
+    finally:
+        thread.join(timeout=5)
+    assert outcomes and outcomes[0]["ok"] is True

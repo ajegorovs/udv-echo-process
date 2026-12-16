@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -38,13 +39,14 @@ class PresetStore:
     def __init__(self, directory: Path) -> None:
         self.directory = Path(directory)
         self.path = self.directory / "presets.json"
+        self._lock = threading.RLock()
 
     def _read(self) -> list[PresetRecord]:
         if not self.path.exists():
             return []
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             raise PresetStoreError(
                 "preset_store_unreadable", f"Preset store is unreadable: {exc}"
             ) from exc
@@ -86,7 +88,10 @@ class PresetStore:
 
     def presets(self) -> list[PresetRecord]:
         """Every saved version, in name/version order."""
-        return sorted(self._read(), key=lambda record: (record.name, record.version))
+        with self._lock:
+            return sorted(
+                self._read(), key=lambda record: (record.name, record.version)
+            )
 
     def save(self, name: str, setup: HelperSetup) -> PresetRecord:
         """Append a new immutable version for ``name`` and persist it."""
@@ -94,25 +99,27 @@ class PresetStore:
             raise PresetStoreError(
                 "preset_name_invalid", "Preset name must be 1-80 characters."
             )
-        records = self._read()
-        versions = [r.version for r in records if r.name == name]
-        version = max(versions) + 1 if versions else 1
-        record = PresetRecord(
-            name=name,
-            version=version,
-            created_at=datetime.now(UTC)
-            .isoformat(timespec="seconds")
-            .replace("+00:00", "Z"),
-            setup=setup,
-        )
-        self._write([*records, record])
-        return record
+        with self._lock:
+            records = self._read()
+            versions = [r.version for r in records if r.name == name]
+            version = max(versions) + 1 if versions else 1
+            record = PresetRecord(
+                name=name,
+                version=version,
+                created_at=datetime.now(UTC)
+                .isoformat(timespec="seconds")
+                .replace("+00:00", "Z"),
+                setup=setup,
+            )
+            self._write([*records, record])
+            return record
 
     def load(self, name: str, version: int | None = None) -> PresetRecord:
         """Load one version, or the newest version when ``version`` is None."""
-        matches = [r for r in self._read() if r.name == name]
-        if version is not None:
-            matches = [r for r in matches if r.version == version]
-        if not matches:
-            raise PresetStoreError("preset_not_found", f"No preset named {name!r}.")
-        return max(matches, key=lambda record: record.version)
+        with self._lock:
+            matches = [r for r in self._read() if r.name == name]
+            if version is not None:
+                matches = [r for r in matches if r.version == version]
+            if not matches:
+                raise PresetStoreError("preset_not_found", f"No preset named {name!r}.")
+            return max(matches, key=lambda record: record.version)

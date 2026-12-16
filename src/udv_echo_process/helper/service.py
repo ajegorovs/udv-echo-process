@@ -9,6 +9,7 @@ from pathlib import Path
 from udv_echo_process.helper.backend import (
     DECLARATION_ONLY_FIELDS,
     FINITE_CONTRACT_FIELDS,
+    RUN_NAME_PATTERN,
     HelperBackend,
     HelperRefusal,
 )
@@ -40,8 +41,10 @@ class HelperService:
     ) -> None:
         self.store = store
         self.backend = backend
-        self.data_dir = Path(data_dir)
+        self.data_dir = Path(data_dir).expanduser().resolve()
         self.applied: HelperSetup | None = None
+        self.applied_scope: str | None = None
+        self.applied_read_back = False
         self._records: list[dict] = []
         self._run_lock = threading.Lock()
         self._running = False
@@ -60,9 +63,21 @@ class HelperService:
                 if self.applied is not None
                 else None
             ),
+            "applied_scope": self.applied_scope,
+            "applied_instrument_read_back": self.applied_read_back,
             "records": self.records,
             "running": self._running,
         }
+
+    def _set_applied(self, setup: HelperSetup, scope: str, read_back: bool) -> None:
+        self.applied = setup
+        self.applied_scope = scope
+        self.applied_read_back = bool(read_back)
+
+    def _clear_applied(self) -> None:
+        self.applied = None
+        self.applied_scope = None
+        self.applied_read_back = False
 
     def _acquire_operation(self) -> None:
         if not self._run_lock.acquire(blocking=False):
@@ -97,27 +112,35 @@ class HelperService:
                 for key in ("restore_error", "restoration_owed"):
                     if key in result:
                         refused[key] = result[key]
+                if result.get("restore_error") or result.get("restoration_owed"):
+                    self._clear_applied()
                 return refused
             effective = HelperSetup.model_validate(result.get("setup", payload["setup"]))
-            self.applied = effective
+            read_back = result.get("read_back") is True
+            self._set_applied(effective, "provider", read_back)
             output = {
                 "ok": True,
                 "applied": effective.model_dump(mode="json"),
                 "scope": "provider",
-                "instrument_read_back": bool(result.get("read_back", False)),
+                "instrument_read_back": read_back,
                 "finite_fields": list(FINITE_CONTRACT_FIELDS),
                 "declaration_fields": list(DECLARATION_ONLY_FIELDS),
                 "message": result.get("message")
                 or (
                     "Applied through the explicit configuration provider; "
-                    f"read_back={bool(result.get('read_back', False))}."
+                    f"read_back={read_back}."
                 ),
             }
             for key in ("changes", "facts", "read_back", "outcome"):
                 if key in result:
                     output[key] = result[key]
             return output
-        self.applied = setup
+        self._acquire_operation()
+        self._running = True
+        try:
+            self._set_applied(setup, "helper_only", False)
+        finally:
+            self._release_operation()
         return {
             "ok": True,
             "applied": setup.model_dump(mode="json"),
@@ -141,24 +164,31 @@ class HelperService:
         finally:
             self._release_operation()
         if not result.get("ok"):
-            return {
+            refused = {
                 "ok": False,
                 "outcome": "refused",
                 "reason": result.get("reason", "configuration_read_refused"),
                 "detail": result.get("detail", ""),
             }
+            for key in ("restore_error", "restoration_owed"):
+                if key in result:
+                    refused[key] = result[key]
+            return refused
         setup = HelperSetup.model_validate(result["setup"])
-        if result.get("read_back") is True:
-            self.applied = setup
+        read_back = result.get("read_back") is True
+        if read_back:
+            self._set_applied(setup, "read_back", True)
+        else:
+            self._clear_applied()
         return {
             "ok": True,
             "setup": setup.model_dump(mode="json"),
-            "read_back": bool(result.get("read_back", False)),
+            "read_back": read_back,
             "facts": result.get("facts", []),
             "message": result.get("message")
             or (
                 "Read current setup through the explicit configuration provider; "
-                f"read_back={bool(result.get('read_back', False))}."
+                f"read_back={read_back}."
             ),
         }
 
@@ -200,17 +230,20 @@ class HelperService:
         if not isinstance(payload, dict) or "setup" not in payload:
             raise HelperRefusal("setup_missing", "Expected a JSON object with 'setup'.")
         name = payload.get("name")
-        if not isinstance(name, str) or not name.strip():
-            raise HelperRefusal("run_name_invalid", "A recording name is required.")
-        setup = HelperSetup.model_validate(payload["setup"])
-        if self.applied is None or self.applied != setup:
+        if not isinstance(name, str) or not RUN_NAME_PATTERN.fullmatch(name):
             raise HelperRefusal(
-                "setup_not_applied",
-                "Review and apply the current setup before Run.",
+                "run_name_invalid",
+                "Use a filename stem: letters/digits/underscore/hyphen, no path or extension.",
             )
+        setup = HelperSetup.model_validate(payload["setup"])
         self._acquire_operation()
         self._running = True
         try:
+            if self.applied is None or self.applied != setup:
+                raise HelperRefusal(
+                    "setup_not_applied",
+                    "Review and apply the current setup before Run.",
+                )
             result = self.backend.run(setup, name)
         finally:
             self._release_operation()

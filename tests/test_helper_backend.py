@@ -336,3 +336,83 @@ def test_provider_without_configuration_exports_keeps_apply_helper_only(tmp_path
     assert applied["ok"] is True and applied["scope"] == "helper_only"
     read = service.read_configuration({})
     assert read["ok"] is False and read["reason"] == "configuration_provider_missing"
+
+
+def test_run_name_is_validated_before_any_definition_path(tmp_path):
+    backend = FiniteProviderBackend(
+        provider=tmp_path / "provider.py",
+        config=tmp_path / "config.json",
+        store_directory=tmp_path / "store",
+        data_dir=tmp_path / "data",
+    )
+    for bad in ("../escape", "a/b", "", ".-x", "has space"):
+        report = backend.run(HelperSetup.model_validate(payload()), bad)
+        assert report["ok"] is False and report["reason"] == "run_name_invalid"
+    service = HelperService(
+        store=PresetStore(tmp_path / "storedata"),
+        backend=backend,
+        data_dir=tmp_path / "storedata",
+    )
+    with pytest.raises(HelperRefusal) as exc:
+        service.run({"name": "../escape", "setup": payload()})
+    assert exc.value.code == "run_name_invalid"
+
+
+def test_backend_paths_are_absolute_for_status_child_and_definitions(tmp_path, monkeypatch):
+    (tmp_path / "store").mkdir()
+    (tmp_path / "provider.py").write_text("# placeholder\n", encoding="utf-8")
+    (tmp_path / "config.json").write_text("{}\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    backend = FiniteProviderBackend(
+        provider=Path("provider.py"),
+        config=Path("config.json"),
+        store_directory=Path("store"),
+        data_dir=Path("data"),
+    )
+    assert backend.provider == (tmp_path / "provider.py").resolve()
+    assert backend.config == (tmp_path / "config.json").resolve()
+    assert backend.store_directory == (tmp_path / "store").resolve()
+    assert backend.data_dir == (tmp_path / "data").resolve()
+    assert backend.status().configured is True
+
+
+def test_provider_refusal_metadata_is_preserved_and_booleans_validated(tmp_path):
+    setup_file = tmp_path / "setup.json"
+    setup_file.write_text(json.dumps(payload()), encoding="utf-8")
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"setup_file": str(setup_file)}), encoding="utf-8")
+    provider = tmp_path / "provider.py"
+    provider.write_text(
+        """def helper_read_configuration(*, config_path):
+    return {"ok": False, "reason": "read_refused", "detail": "fixture",
+            "restore_error": "keep this", "restoration_owed": True}
+
+def helper_apply_configuration(*, config_path, setup):
+    return {"ok": False, "reason": "apply_refused", "detail": "fixture",
+            "restore_error": "restore failed", "restoration_owed": True}
+""",
+        encoding="utf-8",
+    )
+    store = tmp_path / "store"
+    store.mkdir()
+    backend = FiniteProviderBackend(
+        provider=provider, config=config, store_directory=store, data_dir=tmp_path / "data"
+    )
+    read = backend.read_configuration()
+    assert read["ok"] is False and read["restore_error"] == "keep this"
+    assert read["restoration_owed"] is True
+    applied = backend.apply_configuration(HelperSetup.model_validate(payload()))
+    assert applied["ok"] is False
+    assert applied["restore_error"] == "restore failed"
+    assert applied["restoration_owed"] is True
+
+    setup_json = json.dumps(payload())
+    provider.write_text(
+        "import json\n"
+        "def helper_read_configuration(*, config_path):\n"
+        "    return {'ok': True, 'setup': json.loads(" + repr(setup_json) + "), 'read_back': 'false'}\n",
+        encoding="utf-8",
+    )
+    bad_read = backend.read_configuration()
+    assert bad_read["ok"] is False
+    assert bad_read["reason"] == "configuration_provider_invalid_result"

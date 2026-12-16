@@ -19,7 +19,10 @@ uv run udv-helper --provider private/provider.py --config private/config.json \
 ```
 
 The server binds `127.0.0.1` only (default port 8765) and serves the static UI
-at `/`. Presets and run definitions live under `--data-dir`; stored BDD files
+at `/`. Every request must carry a loopback `Host`; every POST must be
+`Content-Type: application/json`, and when a browser sends `Origin` it must
+match the loopback helper origin. These checks reject cross-site simple POSTs
+and DNS-rebinding hosts before JSON is parsed. Presets and run definitions live under `--data-dir`; stored BDD files
 live under `--store-dir`. No provider, native address table or credential is
 bundled in the repository.
 
@@ -35,7 +38,7 @@ bundled in the repository.
   channel (keeping the destination's probe label) and marks the setup as a
   working change. This is not a native UDOP copy: the complete native parameter
   image and separate TGC block are not copied by the helper.
-- **Presets**: `GET/POST /api/state`, `POST /api/presets/save`,
+- **Presets**: `GET /api/state`, `POST /api/presets/save`,
   `POST /api/presets/load`. The store (`presets.json`) refuses unknown format,
   corrupt records and blank names; versions only increase. Records contain no
   native pointer, process handle or credential.
@@ -47,7 +50,10 @@ bundled in the repository.
   provider module also exports `helper_read_configuration` and/or
   `helper_apply_configuration`, `/api/read` and `/api/apply` delegate to it.
   The provider owns native ordering, admission and read-back; the helper
-  validates the returned setup and never writes native state itself. Without
+  validates the returned setup and never writes native state itself. Provider
+  `read_back`/`instrument_read_back` values must be JSON booleans; a read
+  without `read_back: true` does not leave an applied snapshot, and Apply
+  adopts the provider's returned effective setup as the working setup. Without
   those exports, Apply stays explicitly helper-only and Read is refused
   (`configuration_provider_missing`). The provider is inspected statically
   (AST top-level functions) for status flags `configuration_read_supported`
@@ -100,12 +106,13 @@ There is no normal mux Stop-recording capability.
 
 ## API summary (JSON, same origin)
 
-- `GET /api/state` → `{ok, backend:{configured,run_supported,mode,provider_present,config_present,store_directory,detail}, presets:[{name,version,created_at}], applied, records, running}`
+- `GET /api/state` → `{ok, backend:{configured,run_supported,mode,provider_present,config_present,store_directory,detail,configuration_read_supported,configuration_apply_supported}, presets:[{name,version,created_at}], applied, applied_scope:"helper_only"|"provider"|"read_back"|null, applied_instrument_read_back, records, running}`
 - `POST /api/read` body `{}` → `{ok, setup, read_back, facts, message}` or `{ok:false, outcome:"refused", reason, detail}` (provider-owned; marks the applied snapshot when `read_back` is true)
 - `POST /api/apply` body `{setup}` → provider mode: `{ok, applied, scope:"provider", instrument_read_back, changes?, facts?, message}` or `{ok:false, outcome:"refused", reason, detail}`; without a configuration provider: `{ok, applied, scope:"helper_only", instrument_read_back:false, finite_fields, declaration_fields, message}`
 - `POST /api/presets/save` body `{name, setup}` → `{ok, preset, presets}`
 - `POST /api/presets/load` body `{name, version?}` → `{ok, preset, setup}`
-- `POST /api/run` body `{name, setup}` → the finite report plus `{ok, outcome, artifact?, reason?, restoration_owed, record?}`; refused bodies return HTTP 400 with `{ok:false, error, detail?}`
+- `POST /api/run` body `{name, setup}` → the finite report plus `{ok, outcome, artifact?, reason?, restoration_owed, record?}`
+- Malformed bodies/validation/unknown-run-name errors return HTTP 400 with `{ok:false, error, detail?}`; `application/json` is required on POSTs (HTTP 415 otherwise) and loopback Host/same-origin matching is enforced (HTTP 403 otherwise). Provider/run refusals are HTTP 200 with `{ok:false, outcome:"refused", reason, detail?, restoration_owed?, restore_error?}`. A provider apply refusal with restoration debt clears the applied snapshot until a fresh read or apply.
 
 ## Verification (offline)
 
@@ -121,7 +128,8 @@ fixture. The browser script covers the static offline page plus the served flow
 (state, backend status flags, provider read populating the setup, provider
 apply writing the fake instrument state, helper-state channel copy, save/load
 persisted on disk, stored fake-provider run, refusal, reload without browser
-storage, no JS errors). All instrument-free.
+storage, no JS errors). A provider-normalized effective setup is adopted by
+the UI; 18 browser checks pass. All instrument-free.
 
 ## Limits
 

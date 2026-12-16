@@ -17,6 +17,7 @@ import ast
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import uuid
@@ -36,6 +37,8 @@ FINITE_CONTRACT_FIELDS = (
     "emissions",
 )
 #: Helper fields that are operator declarations in this slice, not applied.
+RUN_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")
+
 DECLARATION_ONLY_FIELDS = (
     "probe",
     "first_gate_mm",
@@ -158,7 +161,7 @@ class UnconfiguredBackend:
     """No provider was supplied; the helper is configuration-only."""
 
     def __init__(self, store_directory: Path) -> None:
-        self.store_directory = Path(store_directory)
+        self.store_directory = Path(store_directory).expanduser().resolve()
 
     def status(self) -> BackendStatus:
         return BackendStatus(
@@ -206,10 +209,12 @@ class FiniteProviderBackend:
         attachment_window_s: float = 4.0,
         run_timeout_s: float = 180.0,
     ) -> None:
-        self.provider = Path(provider) if provider is not None else None
-        self.config = Path(config) if config is not None else None
-        self.store_directory = Path(store_directory)
-        self.data_dir = Path(data_dir)
+        self.provider = (
+            Path(provider).expanduser().resolve() if provider is not None else None
+        )
+        self.config = Path(config).expanduser().resolve() if config is not None else None
+        self.store_directory = Path(store_directory).expanduser().resolve()
+        self.data_dir = Path(data_dir).expanduser().resolve()
         self.expect_mode = expect_mode
         self.observe_timeout_s = observe_timeout_s
         self.poll_s = poll_s
@@ -254,6 +259,14 @@ class FiniteProviderBackend:
         )
 
     def run(self, setup, name: str) -> dict:
+        if not isinstance(name, str) or not RUN_NAME_PATTERN.fullmatch(name):
+            return {
+                "ok": False,
+                "outcome": "refused",
+                "reason": "run_name_invalid",
+                "detail": "Use a filename stem: letters/digits/underscore/hyphen, no path or extension.",
+                "restoration_owed": False,
+            }
         status = self.status()
         if not status.run_supported:
             return {
@@ -277,6 +290,8 @@ class FiniteProviderBackend:
         runs.mkdir(parents=True, exist_ok=True)
         definition_path = runs / f"{name}.definition.json"
         try:
+            if definition_path.parent.resolve() != runs.resolve():
+                raise OSError("definition path escaped the runs directory")
             with definition_path.open("x", encoding="utf-8") as stream:
                 json.dump(definition, stream, indent=2)
                 stream.write("\n")
@@ -286,6 +301,14 @@ class FiniteProviderBackend:
                 "outcome": "refused",
                 "reason": "run_name_definition_exists",
                 "detail": f"A definition for {name!r} was already used; choose a new name.",
+                "restoration_owed": False,
+            }
+        except OSError as exc:
+            return {
+                "ok": False,
+                "outcome": "refused",
+                "reason": "run_definition_unwritable",
+                "detail": f"The run definition could not be written: {exc}",
                 "restoration_owed": False,
             }
         src = Path(__file__).resolve().parents[2]
@@ -429,15 +452,23 @@ class FiniteProviderBackend:
                 "detail": f"{export} must return an object.",
             }
         if result.get("ok") is not True:
-            return {
-                "ok": False,
-                "outcome": "refused",
-                "reason": str(result.get("reason") or "configuration_refused"),
-                "detail": str(result.get("detail") or ""),
-            }
+            refused = dict(result)
+            refused["ok"] = False
+            refused["outcome"] = str(result.get("outcome") or "refused")
+            refused["reason"] = str(result.get("reason") or "configuration_refused")
+            refused["detail"] = str(result.get("detail") or "")
+            return refused
         output = dict(result)
         output["ok"] = True
         output.setdefault("outcome", "ok")
+        for key in ("read_back", "instrument_read_back"):
+            if key in output and not isinstance(output[key], bool):
+                return {
+                    "ok": False,
+                    "outcome": "refused",
+                    "reason": "configuration_provider_invalid_result",
+                    "detail": f"{key} must be a boolean.",
+                }
         if "setup" in result:
             try:
                 setup = HelperSetup.model_validate(result["setup"])
@@ -460,8 +491,13 @@ class FiniteProviderBackend:
                 "reason": "configuration_provider_invalid_result",
                 "detail": "Read result must include a validated setup.",
             }
-        if result.get("ok"):
-            result.setdefault("read_back", True)
+        if result.get("ok") and not isinstance(result.get("read_back"), bool):
+            return {
+                "ok": False,
+                "outcome": "refused",
+                "reason": "configuration_provider_invalid_result",
+                "detail": "Read result must state read_back as a boolean.",
+            }
         return result
 
     def apply_configuration(self, setup) -> dict:
@@ -470,8 +506,18 @@ class FiniteProviderBackend:
         )
         if result.get("ok"):
             result.setdefault("setup", setup.model_dump(mode="json"))
-            result.setdefault(
-                "read_back",
-                bool(result.get("instrument_read_back", False)),
-            )
+            read_back = result.get("read_back")
+            if read_back is None:
+                read_back = result.get("instrument_read_back")
+            if read_back is None:
+                read_back = False
+            if not isinstance(read_back, bool):
+                return {
+                    "ok": False,
+                    "outcome": "refused",
+                    "reason": "configuration_provider_invalid_result",
+                    "detail": "read_back/instrument_read_back must be a boolean.",
+                }
+            result["read_back"] = read_back
+            result["instrument_read_back"] = read_back
         return result

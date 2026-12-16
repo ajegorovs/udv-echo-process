@@ -137,11 +137,14 @@ def helper_read_configuration(*, config_path):
 
 def helper_apply_configuration(*, config_path, setup):
     config = json.loads(config_path.read_text(encoding="utf-8"))
+    normalized = json.loads(json.dumps(setup))
+    if normalized.get("notes") == "LOUD":
+        normalized["notes"] = "Provider normalized notes"
     target = Path(config["setup_file"])
-    target.write_text(json.dumps(setup), encoding="utf-8")
+    target.write_text(json.dumps(normalized), encoding="utf-8")
     return {
         "ok": True,
-        "setup": setup,
+        "setup": normalized,
         "read_back": True,
         "changes": [{"field": "fixture_applied"}],
     }
@@ -202,9 +205,12 @@ def verify_offline(browser, errors: list[str]) -> None:
     check(
         "offline copy takes the selected channel settings to the chosen channel only",
         page.locator("#frequency_khz").input_value() == "4123"
-        and page.locator("#probe").input_value() == "Offline 2"
-        and page.locator('[data-channel="2"]').click() is None
-        and page.locator("#frequency_khz").input_value() != "4123",
+        and page.locator("#probe").input_value() == "Offline 2",
+    )
+    page.locator('[data-channel="2"]').click()
+    check(
+        "offline copy leaves other channels unchanged",
+        page.locator("#frequency_khz").input_value() != "4123",
     )
     context.close()
 
@@ -338,7 +344,13 @@ def verify_served(browser, errors: list[str], tmp: Path) -> None:
             and "Applied to helper only" not in page.locator("#applied-label").inner_text(),
         )
         page.locator("#probe").fill("Edited CH1")
+        page.locator("#notes").fill("LOUD")
         page.locator("#review").click()
+        check(
+            "review dialog describes provider apply, not demo apply",
+            "configured provider" in page.locator("#review-warning").inner_text()
+            and page.locator("#confirm-apply").inner_text() == "Apply via provider",
+        )
         with page.expect_response(
             lambda r: r.url.endswith("/api/apply") and r.request.method == "POST"
         ):
@@ -346,12 +358,18 @@ def verify_served(browser, errors: list[str], tmp: Path) -> None:
         page.wait_for_function(
             "document.getElementById('message').textContent.includes('Applied through the explicit configuration provider')"
         )
+        page.wait_for_function(
+            "document.getElementById('notes').value === 'Provider normalized notes'"
+        )
         saved_state = json.loads(state_file.read_text(encoding="utf-8"))
         check(
-            "apply delegates to the configuration provider and records provider scope",
+            "apply delegates to the configuration provider and adopts returned setup",
             "Applied through the explicit configuration provider"
             in page.locator("#message").inner_text()
-            and saved_state["channels"][0]["probe"] == "Edited CH1",
+            and "Provider read-back normalized the working setup" in page.locator("#message").inner_text()
+            and saved_state["channels"][0]["probe"] == "Edited CH1"
+            and saved_state["notes"] == "Provider normalized notes"
+            and "Applied via configuration provider" in page.locator("#applied-label").inner_text(),
         )
         page.locator("#save-preset").click()
         page.locator("#preset-name").fill("Wired four-sensor")

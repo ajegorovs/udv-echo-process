@@ -121,6 +121,11 @@ def test_store_refuses_missing_unknown_and_corrupt_records(tmp_path):
         store.presets()
     assert exc.value.code == "preset_store_unreadable"
 
+    (tmp_path / "presets.json").write_bytes(b"\xff\xfe\x00")
+    with pytest.raises(PresetStoreError) as exc:
+        store.presets()
+    assert exc.value.code == "preset_store_unreadable"
+
     (tmp_path / "presets.json").write_text(
         json.dumps({"format": "udv-helper-presets/v1", "presets": [{"name": "x"}]}),
         encoding="utf-8",
@@ -129,3 +134,29 @@ def test_store_refuses_missing_unknown_and_corrupt_records(tmp_path):
         store.presets()
     assert exc.value.code == "preset_store_invalid"
 
+
+
+def test_concurrent_saves_for_one_name_never_lose_a_version(tmp_path):
+    import threading
+
+    store = PresetStore(tmp_path)
+    setup = HelperSetup.model_validate(setup_payload())
+    barrier = threading.Barrier(4)
+    versions: list[int] = []
+    errors: list[BaseException] = []
+
+    def save():
+        try:
+            barrier.wait(timeout=10)
+            versions.append(store.save("shared", setup).version)
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=save) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+    assert not errors
+    assert sorted(versions) == [1, 2, 3, 4]
+    assert [p.version for p in store.presets()] == [1, 2, 3, 4]
