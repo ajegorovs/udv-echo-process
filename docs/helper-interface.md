@@ -38,12 +38,40 @@ bundled in the repository.
   snapshot. It is explicitly **helper-only** (`scope: "helper_only"`,
   `instrument_read_back: false`); the response lists which fields the finite
   request carries and which remain operator declarations.
+- **Channel configuration read/apply (provider-owned)**: when the trusted
+  provider module also exports `helper_read_configuration` and/or
+  `helper_apply_configuration`, `/api/read` and `/api/apply` delegate to it.
+  The provider owns native ordering, admission and read-back; the helper
+  validates the returned setup and never writes native state itself. Without
+  those exports, Apply stays explicitly helper-only and Read is refused
+  (`configuration_provider_missing`). The provider is inspected statically
+  (AST top-level functions) for status flags `configuration_read_supported`
+  and `configuration_apply_supported`.
 - **Run**: requires the applied snapshot to match and invokes
   `python -m udv_echo_process.cli acquire finite … --execute` as a child
   process with the configured provider/configuration. The public finite
   coordinator validates the stored BDD, restores through the provider and
   returns `stored_and_restored`; a refusal returns `ok: false` with a stable
-  reason and never records a completed run. One run at a time.
+  reason and never records a completed run. One configuration operation or run
+  at a time (serialized lock).
+
+### Optional configuration provider exports
+
+```python
+def helper_read_configuration(*, config_path) -> dict:
+    # -> {"ok": True, "setup": <HelperSetup dict>, "read_back": True, "facts": [...]}
+    # or {"ok": False, "reason": "...", "detail": "..."}
+
+def helper_apply_configuration(*, config_path, setup) -> dict:
+    # -> {"ok": True, "setup": <effective HelperSetup dict>, "read_back": True,
+    #     "changes": [...], "message": "..."}
+    # or {"ok": False, "reason": "...", "detail": "..."}
+```
+
+The provider must be passed explicitly with `--provider`/`--config`. The
+repository has no configuration provider implementation; the fake provider in
+tests only proves the wiring. The field inventory and open gaps are in
+[`helper-field-matrix.md`](dop3000/helper-field-matrix.md).
 
 ### Finite mapping and refusals
 
@@ -68,7 +96,8 @@ There is no normal mux Stop-recording capability.
 ## API summary (JSON, same origin)
 
 - `GET /api/state` → `{ok, backend:{configured,run_supported,mode,provider_present,config_present,store_directory,detail}, presets:[{name,version,created_at}], applied, records, running}`
-- `POST /api/apply` body `{setup}` → `{ok, applied, scope:"helper_only", instrument_read_back:false, finite_fields, declaration_fields, message}`
+- `POST /api/read` body `{}` → `{ok, setup, read_back, facts, message}` or `{ok:false, outcome:"refused", reason, detail}` (provider-owned; marks the applied snapshot when `read_back` is true)
+- `POST /api/apply` body `{setup}` → provider mode: `{ok, applied, scope:"provider", instrument_read_back, changes?, facts?, message}` or `{ok:false, outcome:"refused", reason, detail}`; without a configuration provider: `{ok, applied, scope:"helper_only", instrument_read_back:false, finite_fields, declaration_fields, message}`
 - `POST /api/presets/save` body `{name, setup}` → `{ok, preset, presets}`
 - `POST /api/presets/load` body `{name, version?}` → `{ok, preset, setup}`
 - `POST /api/run` body `{name, setup}` → the finite report plus `{ok, outcome, artifact?, reason?, restoration_owed, record?}`; refused bodies return HTTP 400 with `{ok:false, error, detail?}`
@@ -81,16 +110,20 @@ uv run --with playwright python tools/helper/verify_ui.py
 ```
 
 The pytest files cover setup validation, durable preset versioning/corruption,
-API round-trips, refusals, and one end-to-end provider seam using a fake
-provider and the committed 1+2 BDD fixture. The browser script covers the
-static offline page plus the served flow (state, save/load persisted on disk,
-helper-only apply, stored fake-provider run, refusal, reload without browser
-storage, no JS errors). All instrument-free.
+API round-trips, refusals, configuration-provider read/apply wiring and one
+end-to-end provider seam using a fake provider and the committed 1+2 BDD
+fixture. The browser script covers the static offline page plus the served flow
+(state, backend status flags, provider read populating the setup, provider
+apply writing the fake instrument state, save/load persisted on disk, stored
+fake-provider run, refusal, reload without browser storage, no JS errors). All
+instrument-free.
 
 ## Limits
 
-- No native channel parameter read/write, no copy implementation, no
-  duration-to-profile normalization and no active exit/reset operations.
+- No native channel parameter read/write implementation in this repository, no
+  copy implementation, no duration-to-profile normalization and no active
+  exit/reset operations. Configuration read/apply only exist as the
+  provider-owned seam above.
 - The finite request carries only the seven fields above; the rest of the UI
   setup is a declaration and must not be described as applied.
 - A completed provider run may only be accepted under the provider's own
