@@ -164,9 +164,18 @@ helper seam against a running DOP instrument with no sensors attached:
   `1.850→2.220→1.850`; helper setup, all native words and raw images matched
   baseline after restore. No sampling-volume value is stored in the helper
   schema; the dialog read-back is reported as evidence.
+- **TGC tables (read + recompute observed)**: the live provider now reads all
+  ten per-channel 2048-byte TGC tables at their slot and returns SHA-256
+  digests as read facts. A dialog first-gate write on channel 1 recomputed
+  that channel's TGC table (`tgc_recomputed: [1]`, digest
+  `fceb7d5...→b38cd1...` while changed); restoring first gate to `13.246`
+  returned the original digest and exact raw images/words. The provider
+  records `tgc_recomputed`/`tgc_unchanged` facts rather than silently hiding
+  the coupling. TGC is still **not in the helper schema** and has no write or
+  native-copy path in this slice.
 - **Still refused without mutation**: assisted-channel writes (4–9),
-  duration-entry/block_entry changes, TGC read/write/copy, quantity writes,
-  native copy, complete-parameter-image equality checks.
+  duration-entry/block_entry changes, TGC write/copy, quantity writes, native
+  copy, complete-parameter-image equality checks.
 - **Not yet covered**: same list plus a live finite run through the helper.
 
 This measured only the bounded seam; it does not close ALT-2 field coverage or

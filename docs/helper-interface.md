@@ -141,7 +141,8 @@ the UI; 18 browser checks pass. All instrument-free.
   exact native-snapshot restore, plus disabled-mode mux recipe writes for
   participants/repeats/first channel, per-channel block profile count, and
   dialog-only first-gate, sound-speed and burst-length fields with snapshot
-  read-back and per-run restore; see
+  read-back and per-run restore, while live TGC tables are read as per-channel
+  digest facts and dialog-write recomputation is reported; see
   [`dop3000/helper-field-matrix.md`](dop3000/helper-field-matrix.md#live-verification--2026-12-16-private-provider-not-in-this-repository).
 - The finite request carries only the seven fields above; the rest of the UI
   setup is a declaration and must not be described as applied.
