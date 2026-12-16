@@ -128,12 +128,25 @@ helper seam against a running DOP instrument with no sensors attached:
   channel afterwards. Live UI tests changed channel 1 emissions `8→9` and
   channel 2 emissions `50→51`, verified each through a fresh native snapshot,
   then restored them; raw images and all words returned identical to baseline
-  with the current channel back at 1. Assisted channels (4–9), the mux recipe,
-  read-only fields and non-exact read-backs were refused without mutation.
-- **Not yet covered**: assisted-channel writes, TGC copy/write, dialog-only
-  fields (first gate, sound speed, burst length), quantity writes, mux recipe
-  and block writes, copy, normalization and complete-parameter-image equality
-  checks.
+  with the current channel back at 1.
+- **Mux recipe apply (live-verified)**: the disabled-mode native actor writes
+  participants (observed `{1,2,10}→{1,2}→{1,2,10}`), sequence repeats
+  (`5→6→5`) and first channel (`1→2→1`) with fresh native snapshot read-back
+  and current channel restored to 1. Each restore matched the pre-apply
+  snapshot (`word_diffs_after_restore = {}`, `raw_word_diffs_after_restore =
+  {}`). Toggling participants can update display-cache words inside channel
+  images (observed channel-10 words 53/83/93) relative to an older snapshot;
+  those cache words are not mapped configuration fields. The provider refuses
+  active multiplexing (`Mpx_Mode` bit 1) and single-channel mux targets.
+- **Accepted block count**: helper read now maps each channel's stored
+  profiles-per-block from its native image word 51 (observed 5 for channels
+  1–2, 100 for 3–9, 1 for 10); the requested duration is not stored by the
+  application in this slice and block fields remain read-only on apply.
+- **Still refused without mutation**: assisted-channel writes (4–9), block
+  profile/entry changes, TGC, dialog-only fields (first gate, sound speed,
+  burst length), quantity writes, copy, normalization and complete-parameter-
+  image equality checks.
+- **Not yet covered**: same list plus live finite run through the helper.
 
 This measured only the bounded seam; it does not close ALT-2 field coverage or
 the ALT-3 safe apply contract.

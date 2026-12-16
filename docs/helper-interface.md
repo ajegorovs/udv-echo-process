@@ -138,7 +138,9 @@ the UI; 18 browser checks pass. All instrument-free.
   exit/reset operations. Configuration read/apply only exist as the
   provider-owned seam above. A machine-local development provider (not shipped)
   exercised live read and a bounded manual-channel column-field apply with
-  exact native-snapshot restore; see
+  exact native-snapshot restore, plus disabled-mode mux recipe writes for
+  participants/repeats/first channel with snapshot read-back and per-run
+  restore; see
   [`dop3000/helper-field-matrix.md`](dop3000/helper-field-matrix.md#live-verification--2026-12-16-private-provider-not-in-this-repository).
 - The finite request carries only the seven fields above; the rest of the UI
   setup is a declaration and must not be described as applied.
