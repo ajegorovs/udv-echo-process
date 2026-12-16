@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -13,9 +14,11 @@ from udv_echo_process.helper import (
     FiniteProviderBackend,
     HelperRefusal,
     HelperSetup,
+    PresetStore,
     UnconfiguredBackend,
 )
 from udv_echo_process.helper.backend import finite_definition
+from udv_echo_process.helper.service import HelperService
 
 ROOT = Path(__file__).resolve().parents[1]
 BDD = ROOT / "data/automation-acceptance/finite-multiplex-20261029/mux-finite-01.BDD"
@@ -214,6 +217,23 @@ class Adapter:
 
 def finite_backend(*, request, config_path):
     return Adapter(request, json.loads(config_path.read_text(encoding="utf-8")))
+
+
+def helper_read_configuration(*, config_path):
+    state = json.loads(config_path.read_text(encoding="utf-8"))
+    setup = json.loads(Path(state["setup_file"]).read_text(encoding="utf-8"))
+    return {"ok": True, "setup": setup, "read_back": True, "facts": ["fixture"]}
+
+
+def helper_apply_configuration(*, config_path, setup):
+    state = json.loads(config_path.read_text(encoding="utf-8"))
+    Path(state["setup_file"]).write_text(json.dumps(setup), encoding="utf-8")
+    return {
+        "ok": True,
+        "setup": setup,
+        "read_back": True,
+        "changes": [{"field": "fixture_applied"}],
+    }
 '''
 
 
@@ -248,3 +268,71 @@ def test_provider_seam_runs_the_real_finite_command_with_a_fake_provider(
     again = backend.run(setup, "helper-wire-test")
     assert again["ok"] is False
     assert again["reason"] == "run_name_definition_exists"
+
+
+def test_configuration_provider_seam_reads_and_applies_through_the_explicit_provider(
+    tmp_path,
+):
+    setup_file = tmp_path / "instrument-setup.json"
+    setup_file.write_text(
+        HelperSetup.model_validate(payload()).model_dump_json(), encoding="utf-8"
+    )
+    provider = tmp_path / "provider.py"
+    provider.write_text(
+        FAKE_PROVIDER.replace("__FIXTURE__", repr(BDD.as_posix())), encoding="utf-8"
+    )
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"setup_file": str(setup_file)}), encoding="utf-8")
+    store = tmp_path / "store"
+    store.mkdir()
+    backend = FiniteProviderBackend(
+        provider=provider, config=config, store_directory=store, data_dir=tmp_path / "data"
+    )
+    status = backend.status()
+    assert status.configuration_read_supported is True
+    assert status.configuration_apply_supported is True
+
+    service = HelperService(
+        store=PresetStore(tmp_path / "data"),
+        backend=backend,
+        data_dir=tmp_path / "data",
+    )
+    read = service.read_configuration({})
+    assert read["ok"] is True and read["read_back"] is True
+    assert HelperSetup.model_validate(read["setup"]) == HelperSetup.model_validate(payload())
+    assert service.applied == HelperSetup.model_validate(payload())
+
+    changed = payload()
+    changed["channels"][0]["probe"] = "Changed by provider"
+    applied = service.apply({"setup": changed})
+    assert applied["ok"] is True and applied["scope"] == "provider"
+    assert applied["instrument_read_back"] is True
+    assert service.applied.model_dump(mode="json") == changed
+    saved = json.loads(setup_file.read_text(encoding="utf-8"))
+    assert saved["channels"][0]["probe"] == "Changed by provider"
+
+
+def test_provider_without_configuration_exports_keeps_apply_helper_only(tmp_path):
+    provider = tmp_path / "provider.py"
+    provider.write_text("def finite_preflight(*, request, config_path):\n    return {}\n", encoding="utf-8")
+    config = tmp_path / "config.json"
+    config.write_text("{}", encoding="utf-8")
+    store = tmp_path / "store"
+    store.mkdir()
+    backend = FiniteProviderBackend(
+        provider=provider, config=config, store_directory=store, data_dir=tmp_path / "data"
+    )
+    status = backend.status()
+    assert status.configured is True
+    assert status.configuration_read_supported is False
+    assert status.configuration_apply_supported is False
+    service = HelperService(
+        store=PresetStore(tmp_path / "data"),
+        backend=backend,
+        data_dir=tmp_path / "data",
+    )
+    setup = payload()
+    applied = service.apply({"setup": setup})
+    assert applied["ok"] is True and applied["scope"] == "helper_only"
+    read = service.read_configuration({})
+    assert read["ok"] is False and read["reason"] == "configuration_provider_missing"

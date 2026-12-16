@@ -101,6 +101,7 @@ class Handler(BaseHTTPRequestHandler):
         service = self.server.service
         routes = {
             "/api/apply": service.apply,
+            "/api/read": service.read_configuration,
             "/api/presets/save": service.save_preset,
             "/api/presets/load": service.load_preset,
             "/api/run": service.run,

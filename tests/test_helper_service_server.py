@@ -7,6 +7,7 @@ import json
 import threading
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -55,13 +56,19 @@ def payload(participants=(1, 2, 3, 4), first=1, repeats=1, profiles=24):
 
 
 class StubBackend:
-    def __init__(self, result=None):
+    def __init__(self, result=None, *, config_read=False, config_apply=False):
         self.result = result or {
             "ok": True,
             "outcome": "stored_and_restored",
             "artifact": {"path": "stub.BDD", "sha256": "a" * 64, "streams": 2},
         }
+        self.config_read = config_read
+        self.config_apply = config_apply
         self.calls = []
+        self.read_calls = 0
+        self.apply_calls = []
+        self.read_result = None
+        self.apply_result = None
 
     def status(self):
         return BackendStatus(
@@ -72,11 +79,21 @@ class StubBackend:
             config_present=True,
             store_directory="stub",
             detail="stub backend",
+            configuration_read_supported=self.config_read,
+            configuration_apply_supported=self.config_apply,
         )
 
     def run(self, setup, name):
         self.calls.append((setup, name))
         return dict(self.result)
+
+    def read_configuration(self):
+        self.read_calls += 1
+        return dict(self.read_result or {})
+
+    def apply_configuration(self, setup):
+        self.apply_calls.append(setup)
+        return dict(self.apply_result or {})
 
 
 def make_service(tmp_path, backend=None):
@@ -252,3 +269,72 @@ def test_helper_setup_equality_uses_typed_values():
     assert setup == HelperSetup.model_validate(payload())
     with pytest.raises(ValidationError):
         HelperSetup.model_validate(payload(participants=()))
+
+
+def test_configuration_read_and_provider_apply_round_trip_through_api():
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        backend = StubBackend(config_read=True, config_apply=True)
+        service = make_service(tmp_path, backend)
+        httpd = create_server(service, port=0, quiet=True)
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        try:
+            api = Api(httpd)
+            state = api.get("/api/state")[1]
+            assert state["backend"]["configuration_read_supported"] is True
+            assert state["backend"]["configuration_apply_supported"] is True
+
+            backend.read_result = {
+                "ok": True,
+                "setup": payload(),
+                "read_back": True,
+                "facts": ["stub"],
+            }
+            status, read = api.post("/api/read", {})
+            assert status == 200 and read["ok"] is True and read["read_back"] is True
+            assert read["setup"] == payload()
+            assert service.applied is not None
+            assert backend.read_calls == 1
+
+            changed = payload()
+            changed["channels"][0]["probe"] = "Provider changed"
+            backend.apply_result = {
+                "ok": True,
+                "setup": changed,
+                "read_back": True,
+                "changes": [{"field": "probe"}],
+                "message": "stub provider applied",
+            }
+            status, applied = api.post("/api/apply", {"setup": changed})
+            assert status == 200 and applied["ok"] is True
+            assert applied["scope"] == "provider"
+            assert applied["instrument_read_back"] is True
+            assert service.applied.model_dump(mode="json") == changed
+            assert backend.apply_calls[0].channels[0].probe == "Provider changed"
+
+            backend.apply_result = {
+                "ok": False,
+                "reason": "stub_apply_refused",
+                "detail": "refused by fixture",
+            }
+            status, refused = api.post("/api/apply", {"setup": payload()})
+            assert status == 200 and refused["ok"] is False
+            assert refused["reason"] == "stub_apply_refused"
+            # The refused apply does not replace the previously applied snapshot.
+            assert service.applied.model_dump(mode="json") == changed
+
+            backend.read_result = {
+                "ok": False,
+                "reason": "stub_read_refused",
+                "detail": "refused by fixture",
+            }
+            status, refused_read = api.post("/api/read", {})
+            assert status == 200 and refused_read["ok"] is False
+            assert refused_read["reason"] == "stub_read_refused"
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            thread.join(timeout=5)

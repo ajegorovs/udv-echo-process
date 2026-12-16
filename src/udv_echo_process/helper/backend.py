@@ -2,17 +2,24 @@
 
 A run maps the helper's validated setup onto the existing public finite
 invocation and executes ``udv-acquire finite`` as a child process with an
-explicitly supplied private provider and configuration. No provider is bundled
-or selected implicitly; without one every run is refused. Native channel
-read/write, duration normalization and copy are not part of this slice.
+explicitly supplied private provider and configuration. Configuration read and
+apply use optional exports in the same trusted provider module
+(``helper_read_configuration`` / ``helper_apply_configuration``); the provider
+owns native ordering, admission and read-back, while this module only validates
+the returned setup and preserves the report. No provider is bundled or selected
+implicitly; without one every run/read/apply is refused. Native channel
+read/write, duration normalization and copy are not implemented here.
 """
 
 from __future__ import annotations
 
+import ast
+import importlib.util
 import json
 import os
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 from typing import Protocol
 
@@ -58,12 +65,47 @@ class BackendStatus(ValueModel):
     config_present: bool
     store_directory: str
     detail: str
+    configuration_read_supported: bool = False
+    configuration_apply_supported: bool = False
 
 
 class HelperBackend(Protocol):
     def status(self) -> BackendStatus: ...
 
     def run(self, setup, name: str) -> dict: ...
+
+    def read_configuration(self) -> dict: ...
+
+    def apply_configuration(self, setup) -> dict: ...
+
+
+def _provider_exports(provider: Path | None) -> set[str]:
+    """Statically inspect a trusted provider file for optional helper exports."""
+    if provider is None or not provider.is_file():
+        return set()
+    try:
+        tree = ast.parse(provider.read_text(encoding="utf-8"), filename=str(provider))
+    except (OSError, SyntaxError, UnicodeDecodeError):
+        return set()
+    return {
+        node.name
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+
+
+def _load_provider(provider: Path):
+    name = f"udv_helper_provider_{uuid.uuid4().hex}"
+    spec = importlib.util.spec_from_file_location(name, provider)
+    if spec is None or spec.loader is None:
+        raise ImportError("provider module is unloadable")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.modules.pop(name, None)
+    return module
 
 
 def finite_definition(setup) -> dict:
@@ -129,18 +171,27 @@ class UnconfiguredBackend:
             detail="No private provider/configuration supplied; runs are refused.",
         )
 
-    def run(self, setup, name: str) -> dict:
+    def _refusal(self, detail: str) -> dict:
         return {
             "ok": False,
             "outcome": "refused",
             "reason": "backend_not_configured",
-            "detail": "Start the helper with an explicit --provider and --config.",
+            "detail": detail,
             "restoration_owed": False,
         }
 
+    def run(self, setup, name: str) -> dict:
+        return self._refusal("Start the helper with an explicit --provider and --config.")
+
+    def read_configuration(self) -> dict:
+        return self._refusal("Configuration read requires an explicit trusted provider.")
+
+    def apply_configuration(self, setup) -> dict:
+        return self._refusal("Configuration apply requires an explicit trusted provider.")
+
 
 class FiniteProviderBackend:
-    """Execute one finite run through the existing CLI and an explicit provider."""
+    """Execute finite runs and optional configuration operations via a provider."""
 
     def __init__(
         self,
@@ -172,6 +223,9 @@ class FiniteProviderBackend:
         configured = bool(
             self.provider and self.config and provider_present and config_present
         )
+        exports = _provider_exports(self.provider) if configured else set()
+        read_supported = configured and "helper_read_configuration" in exports
+        apply_supported = configured and "helper_apply_configuration" in exports
         if configured and not store_present:
             detail = (
                 f"Store directory is missing: {self.store_directory}. "
@@ -179,8 +233,9 @@ class FiniteProviderBackend:
             )
         elif configured:
             detail = (
-                f"Finite provider configured ({self.expect_mode}); a run invokes the "
-                "existing finite command and stores/restores through that provider."
+                f"Finite provider configured ({self.expect_mode}); "
+                f"configuration read={'yes' if read_supported else 'no'}, "
+                f"apply={'yes' if apply_supported else 'no'}."
             )
         elif self.provider is None and self.config is None:
             detail = "No private provider/configuration supplied; runs are refused."
@@ -194,6 +249,8 @@ class FiniteProviderBackend:
             config_present=config_present,
             store_directory=str(self.store_directory),
             detail=detail,
+            configuration_read_supported=read_supported,
+            configuration_apply_supported=apply_supported,
         )
 
     def run(self, setup, name: str) -> dict:
@@ -219,8 +276,6 @@ class FiniteProviderBackend:
         runs = self.data_dir / "runs"
         runs.mkdir(parents=True, exist_ok=True)
         definition_path = runs / f"{name}.definition.json"
-        # A new recording name is required per run; reusing a definition path
-        # would overwrite evidence, so refuse instead of replacing.
         try:
             with definition_path.open("x", encoding="utf-8") as stream:
                 json.dump(definition, stream, indent=2)
@@ -326,4 +381,97 @@ class FiniteProviderBackend:
                 result[key] = report[key]
         result.setdefault("restoration_owed", False)
         result["declaration_only_fields"] = list(DECLARATION_ONLY_FIELDS)
+        return result
+
+    def _configuration_call(self, export: str, **kwargs) -> dict:
+        from udv_echo_process.helper.models import HelperSetup
+
+        status = self.status()
+        if not status.configured:
+            return {
+                "ok": False,
+                "outcome": "refused",
+                "reason": "backend_not_configured",
+                "detail": status.detail,
+            }
+        try:
+            assert self.provider is not None
+            module = _load_provider(self.provider)
+        except Exception as exc:  # noqa: BLE001 - trusted provider boundary
+            return {
+                "ok": False,
+                "outcome": "refused",
+                "reason": "configuration_provider_error",
+                "detail": f"{type(exc).__name__}: {exc}",
+            }
+        function = getattr(module, export, None)
+        if not callable(function):
+            return {
+                "ok": False,
+                "outcome": "refused",
+                "reason": "configuration_provider_missing",
+                "detail": f"Provider does not export {export}.",
+            }
+        try:
+            result = function(config_path=self.config, **kwargs)
+        except Exception as exc:  # noqa: BLE001 - trusted provider boundary
+            return {
+                "ok": False,
+                "outcome": "refused",
+                "reason": "configuration_provider_error",
+                "detail": f"{type(exc).__name__}: {exc}",
+            }
+        if not isinstance(result, dict):
+            return {
+                "ok": False,
+                "outcome": "refused",
+                "reason": "configuration_provider_invalid_result",
+                "detail": f"{export} must return an object.",
+            }
+        if result.get("ok") is not True:
+            return {
+                "ok": False,
+                "outcome": "refused",
+                "reason": str(result.get("reason") or "configuration_refused"),
+                "detail": str(result.get("detail") or ""),
+            }
+        output = dict(result)
+        output["ok"] = True
+        output.setdefault("outcome", "ok")
+        if "setup" in result:
+            try:
+                setup = HelperSetup.model_validate(result["setup"])
+            except Exception as exc:  # noqa: BLE001 - provider payload validation
+                return {
+                    "ok": False,
+                    "outcome": "refused",
+                    "reason": "configuration_provider_invalid_setup",
+                    "detail": str(exc),
+                }
+            output["setup"] = setup.model_dump(mode="json")
+        return output
+
+    def read_configuration(self) -> dict:
+        result = self._configuration_call("helper_read_configuration")
+        if result.get("ok") and "setup" not in result:
+            return {
+                "ok": False,
+                "outcome": "refused",
+                "reason": "configuration_provider_invalid_result",
+                "detail": "Read result must include a validated setup.",
+            }
+        if result.get("ok"):
+            result.setdefault("read_back", True)
+        return result
+
+    def apply_configuration(self, setup) -> dict:
+        result = self._configuration_call(
+            "helper_apply_configuration", setup=setup.model_dump(mode="json")
+        )
+        if result.get("ok"):
+            result.setdefault("setup", setup.model_dump(mode="json"))
+            result.setdefault(
+                "read_back",
+                bool(result.get("instrument_read_back", False)),
+            )
         return result

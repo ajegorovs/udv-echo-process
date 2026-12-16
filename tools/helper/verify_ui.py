@@ -127,6 +127,24 @@ class Adapter:
 
 def finite_backend(*, request, config_path):
     return Adapter(request, json.loads(config_path.read_text(encoding="utf-8")))
+
+
+def helper_read_configuration(*, config_path):
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    setup = json.loads(Path(config["setup_file"]).read_text(encoding="utf-8"))
+    return {"ok": True, "setup": setup, "read_back": True, "facts": ["fixture"]}
+
+
+def helper_apply_configuration(*, config_path, setup):
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    target = Path(config["setup_file"])
+    target.write_text(json.dumps(setup), encoding="utf-8")
+    return {
+        "ok": True,
+        "setup": setup,
+        "read_back": True,
+        "changes": [{"field": "fixture_applied"}],
+    }
 '''
 
 checks: list[str] = []
@@ -179,14 +197,45 @@ def verify_offline(browser, errors: list[str]) -> None:
     context.close()
 
 
+def fixture_setup() -> dict:
+    channels = []
+    for index in range(1, 11):
+        channels.append(
+            {
+                "channel": index,
+                "probe": "Read CH1" if index == 1 else f"Channel {index}",
+                "quantity": "axial_velocity",
+                "frequency_khz": 4000,
+                "prf_us": 600,
+                "emissions": 50,
+                "gates": 80,
+                "first_gate_mm": 0,
+                "resolution_mm": 0.74,
+                "sound_speed_ms": 1500,
+                "burst_length": 4,
+                "angle_deg": 0,
+                "block_entry": "profiles",
+                "block_profiles": 5,
+                "block_duration_s": 1,
+            }
+        )
+    return {
+        "channels": channels,
+        "mux": {"participants": [1, 2], "first_channel": 1, "repeats": 1},
+        "notes": "",
+    }
+
+
 def verify_served(browser, errors: list[str], tmp: Path) -> None:
     provider = tmp / "provider.py"
     provider.write_text(
         FAKE_PROVIDER.replace("__FIXTURE__", repr(FIXTURE_BDD.as_posix())),
         encoding="utf-8",
     )
+    state_file = tmp / "instrument-setup.json"
+    state_file.write_text(json.dumps(fixture_setup()), encoding="utf-8")
     config = tmp / "config.json"
-    config.write_text("{}", encoding="utf-8")
+    config.write_text(json.dumps({"setup_file": str(state_file)}), encoding="utf-8")
     store = tmp / "store"
     store.mkdir()
     data = tmp / "data"
@@ -253,19 +302,44 @@ def verify_served(browser, errors: list[str], tmp: Path) -> None:
             "run available" in page.locator("#session-pill").inner_text()
             and "Finite provider configured" in page.locator("#backend-note").inner_text(),
         )
-        # Configure the measured fixture: participants 1+2, profiles 5.
-        page.locator('[data-participant="3"]').uncheck()
-        page.locator('[data-participant="4"]').uncheck()
-        page.locator('[data-block-profiles="0"]').fill("5")
-        page.locator('[data-block-profiles="1"]').fill("5")
-        page.locator("#review").click()
-        page.locator("#confirm-apply").click()
+        check(
+            "configuration provider capability is visible",
+            page.locator("#read-from-device").is_visible()
+            and page.locator("#read-from-device").is_enabled()
+            and "configuration read=yes, apply=yes" in page.locator("#backend-note").inner_text(),
+        )
+        # Read the instrument setup through the configured provider.
+        with page.expect_response(
+            lambda r: r.url.endswith("/api/read") and r.request.method == "POST"
+        ):
+            page.locator("#read-from-device").click()
         page.wait_for_function(
-            "document.getElementById('message').textContent.includes('helper state only')"
+            "document.getElementById('message').textContent.includes('Read current setup')"
         )
         check(
-            "apply is helper-only and says instrument read/write is not wired",
-            "Instrument channel read/write is not wired" in page.locator("#message").inner_text(),
+            "browser read populates setup from the provider and marks it applied",
+            page.locator("#probe").input_value() == "Read CH1"
+            and page.locator('[data-participant="1"]').is_checked()
+            and page.locator('[data-participant="2"]').is_checked()
+            and not page.locator('[data-participant="3"]').is_checked()
+            and page.locator('[data-block-profiles="0"]').input_value() == "5"
+            and "Applied to helper only" not in page.locator("#applied-label").inner_text(),
+        )
+        page.locator("#probe").fill("Edited CH1")
+        page.locator("#review").click()
+        with page.expect_response(
+            lambda r: r.url.endswith("/api/apply") and r.request.method == "POST"
+        ):
+            page.locator("#confirm-apply").click()
+        page.wait_for_function(
+            "document.getElementById('message').textContent.includes('Applied through the explicit configuration provider')"
+        )
+        saved_state = json.loads(state_file.read_text(encoding="utf-8"))
+        check(
+            "apply delegates to the configuration provider and records provider scope",
+            "Applied through the explicit configuration provider"
+            in page.locator("#message").inner_text()
+            and saved_state["channels"][0]["probe"] == "Edited CH1",
         )
         page.locator("#save-preset").click()
         page.locator("#preset-name").fill("Wired four-sensor")
@@ -324,9 +398,12 @@ def verify_served(browser, errors: list[str], tmp: Path) -> None:
         # Deterministic backend refusal: repeats=2 is outside the finite contract.
         page.locator("#repeats").fill("2")
         page.locator("#review").click()
-        page.locator("#confirm-apply").click()
+        with page.expect_response(
+            lambda r: r.url.endswith("/api/apply") and r.request.method == "POST"
+        ):
+            page.locator("#confirm-apply").click()
         page.wait_for_function(
-            "document.getElementById('message').textContent.includes('helper state only')"
+            "document.getElementById('message').textContent.includes('Applied through the explicit configuration provider')"
         )
         page.locator("#run-name").fill("ui-wired-002")
         page.locator("#run").click()
