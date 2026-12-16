@@ -182,21 +182,59 @@ helper seam against a running DOP instrument with no sensors attached:
   the coupling. TGC is still **not in the helper schema** and has no write or
   native-copy path in this slice.
 - **Quantity switch attempt (not enabled)**: the legacy menu-host route to
-  `Compute > Echo` on the current channel opened a warning guard (the
-  sampling-volume guard panel at `(313,484,664,635)`), which was answered at
-  its safe end; channel image word 31 did not change on any channel, and raw
+  `Compute > Echo` on the current channel opened a painted warning:
+  `Warning` / `The default parameters will be selected` with
+  `For all channels` checked (and `Only for the current channel` as the
+  alternative), buttons `Cancel` / `Accept`. It was answered at its safe
+  (`Cancel`) end. Channel image word 31 did not change on any channel, and raw
   images, TGC digests and words matched the pre-attempt baseline after the
-  guard was dismissed. Quantity writes remain refused.
-- **Live finite execution (explicitly refused)**: the private provider now
-  exports `finite_preflight` returning `ready: false` with reason
-  `live_finite_execution_not_enabled`; `udv-acquire finite --check` reports
-  `outcome: refused_preflight` and the same reason. A live finite provider
-  needs a fresh reference snapshot for this instance's current controls and
-  remains open.
+  guard was dismissed. Accept would replace parameter images with defaults
+  (all channels by default), so quantity writes remain refused.
+- **Live finite trial executed through a private patched provider**: a
+  machine-local copy of the measured phase engine was re-referenced to the
+  current baseline (CH1 temporarily gates 80; control mode `73776` masked with
+  the derived bit, participants `[1,2,10]`, 5 repeats, trigger 4) and run
+  through `udv-acquire finite --execute`. Configure removed CH10, set count 1
+  and set the finite flag; the native Run armed the finite sequence; the first
+  fresh observation showed `strip_view: store`, `Current_Channel: 2`,
+  `Mpx_Mode: 2162739`, `pending: 0`. The application then opened its `Store`
+  dialog automatically; the engine's store phase refused on that overlay
+  (`Refusal: overlay_present`) because its host StoreDialogCommit does not
+  write the working-directory field. The held block was completed through the
+  public Store-dialog workflow (`assert_working_directory`, `set_store_name`,
+  `commit_store`, `wait_for_stored_file`) with name `helper-live-finite-01`:
+  - `helper-live-finite-01.BDD` — 32,616 bytes, SHA-256
+    `c43c2145d7148133112284f6e9fd466d72b0a209daeaf3492d184d2a4f72ef3f`;
+    decoded `AcquisitionMode.SEQUENTIAL`, 2 streams, channels 1 and 2,
+    `axial_velocity`, `mm/s`, shape `[5,80]`, 80 gate depths each. This is a
+    real live finite multiplexed acquisition and stored BDD (zero signal: no
+    sensors attached).
+  - Companion ASCII exports were written by the application alongside it
+    (`helper-live-finite-01.ADD`, 7,327 bytes; `_Stat.ADD`, 5,853 bytes).
+  - Restoration: the engine tail restored count 5, finite flag 0, participant
+    10, then refused `check_images` on cached channel-10 word 93; the remaining
+    route-1 and refresh 10/2/1 operations were run through the same port, and
+    the provider restored CH1 gates 80→47. Final helper setup equals the
+    pre-trial baseline; all ten TGC digests match; CH1/CH2/CH10 raw images
+    match; channels 3–9 differ only in cached words 52/53/83; global
+    `Mpx_Nb_Used_Channels` reads 2 and `Mpx_Simultaneous_Total_Gates` 160
+    (stale derived counts from the pair configuration) while `Mpx_Mode`,
+    participants, first channel, repeats, current channel and block count
+    match. The manual store also changed the application's Store
+    working-directory preference to the private store directory (a UI
+    preference, not a parameter-image field; restore through the app UI if
+    needed).
+- **Helper Run still not wired**: the general live helper provider's
+  `finite_preflight` still returns `ready: false` /
+  `live_finite_execution_not_enabled`; the trial used a separate private
+  patched provider and manual Store-dialog completion. Wiring helper UI Run to
+  a re-referenced finite provider plus the automatic Store-dialog directory
+  handling remains open.
 - **Still refused without mutation**: assisted-channel writes (4–9),
   fractional/sub-second duration requests, TGC write/copy, quantity writes,
   native copy, complete-parameter-image equality checks.
-- **Not yet covered**: same list plus a live finite run through the helper.
+- **Not yet covered**: same list plus helper-triggered live run through the
+  existing Run button.
 
 This measured only the bounded seam; it does not close ALT-2 field coverage or
 the ALT-3 safe apply contract.
