@@ -29,6 +29,7 @@ udv-inspect = "udv_echo_process.cli:inspect_main"
 udv-viz = "udv_echo_process.cli:viz_main"
 udv-run-all = "udv_echo_process.cli:run_all_main"
 udv-acquire = "udv_echo_process.cli:acquire_main"
+udv-helper = "udv_echo_process.helper.cli:main"
 
 [build-system]
 requires = ["hatchling"]

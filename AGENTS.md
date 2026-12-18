@@ -84,6 +84,7 @@ in the Wolfram folder" as the roadmap.
 | Magnify a crop / its glyphs | `uv run --extra acquire python tools/ui/magnify.py composite\|glyphs …` |
 | Drive the instrument (Windows, session 1) | `./tools/live/dispatch.sh -m udv_echo_process.cli acquire status` |
 | Dispatch a one-off probe | `PROBE_TIMEOUT_S=150 ./tools/live/dispatch.sh <bare-probe-name>.py` |
+| Serve the local helper UI | `uv run udv-helper [--provider … --config …]` |
 
 Sandbox note: if `uv`/matplotlib fail with read-only cache errors, set
 `UV_CACHE_DIR=/tmp/uv-cache` and `MPLCONFIGDIR=/tmp/mpl`.
@@ -345,6 +346,11 @@ src/udv_echo_process/
 │   ├── snapshot.py  log.py  live.py — instrument reading, JSONL log, live commands
 │   └── __init__.py                  — the public surface; import-safe off Windows
 │
+├── helper/                          — local helper backend behind the UI
+│   ├── models.py  store.py          — validated setup schema, versioned preset store
+│   ├── backend.py  service.py       — explicit finite-provider seam and state ops
+│   ├── server.py  cli.py            — localhost API + `udv-helper`
+│   └── static/index.html            — served ten-channel/mux UI (rev 5)
 ├── parser.py                        — `.ADD` parser (unchanged by the rework)
 │   ├── MeasType (enum)              — ECHO | VELOCITY
 │   ├── ChannelFrame (Pydantic)      — one measurement: channel, block, tbd_ms,
